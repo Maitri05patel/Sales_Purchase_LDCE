@@ -4,6 +4,79 @@ import ldceLogoImg from './assets/ldce_logo.png';
 import gandhiLogoImg from './assets/gandhi_150_logo.png';
 Chart.register(...registerables);
 
+// ============================================================
+// SEARCHABLE DROPDOWN UTILITY
+// Wraps any <select> with a live search input + dropdown list.
+// ============================================================
+function makeSearchable(selectId) {
+  const sel = document.getElementById(selectId);
+  if (!sel || sel.dataset.searchable) return;
+  sel.dataset.searchable = '1';
+
+  const wrapper = document.createElement('div');
+  wrapper.style.cssText = 'position:relative;display:block;';
+  sel.parentNode.insertBefore(wrapper, sel);
+  wrapper.appendChild(sel);
+  sel.style.display = 'none';
+
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = sel.className || 'form-control';
+  input.placeholder = sel.options[0]?.text || 'Search or type...';
+  input.autocomplete = 'off';
+  input.style.cssText = 'width:100%;';
+
+  const dropdown = document.createElement('div');
+  dropdown.style.cssText = 'position:absolute;z-index:9999;background:var(--bg-primary,#fff);border:1px solid var(--border-color,#e2e8f0);border-radius:6px;max-height:220px;overflow-y:auto;width:100%;box-shadow:0 4px 16px rgba(0,0,0,0.12);display:none;top:calc(100% + 2px);left:0;';
+
+  const opts = Array.from(sel.options).map(o => ({ value: o.value, text: o.text }));
+
+  function renderOpts(filter) {
+    const q = (filter || '').toLowerCase().trim();
+    dropdown.innerHTML = '';
+    const matches = opts.filter(o =>
+      !o.value ? !q : (!q || o.text.toLowerCase().includes(q) || o.value.toLowerCase().includes(q))
+    );
+    if (!matches.length) {
+      const noResult = document.createElement('div');
+      noResult.textContent = 'No results found';
+      noResult.style.cssText = 'padding:0.5rem 0.75rem;font-size:0.85rem;color:var(--text-secondary,#64748b);';
+      dropdown.appendChild(noResult);
+    } else {
+      matches.forEach(o => {
+        const item = document.createElement('div');
+        item.textContent = o.text;
+        item.dataset.value = o.value;
+        item.style.cssText = 'padding:0.45rem 0.75rem;cursor:pointer;font-size:0.86rem;transition:background 0.1s;';
+        item.addEventListener('mouseover', () => { item.style.background = 'var(--primary-50,#EEF2FF)'; });
+        item.addEventListener('mouseout', () => { item.style.background = ''; });
+        item.addEventListener('mousedown', (ev) => {
+          ev.preventDefault();
+          sel.value = o.value;
+          sel.dispatchEvent(new Event('change', { bubbles: true }));
+          input.value = o.text;
+          dropdown.style.display = 'none';
+        });
+        dropdown.appendChild(item);
+      });
+    }
+    dropdown.style.display = 'block';
+  }
+
+  input.addEventListener('input', () => renderOpts(input.value));
+  input.addEventListener('focus', () => renderOpts(input.value));
+  input.addEventListener('blur', () => setTimeout(() => { dropdown.style.display = 'none'; }, 180));
+
+  const initOpt = opts.find(o => o.value === sel.value);
+  if (initOpt && initOpt.value) input.value = initOpt.text;
+
+  wrapper.insertBefore(input, sel);
+  wrapper.appendChild(dropdown);
+}
+
+// GeM Bid Number regex (official format: GEM/YYYY/B/XXXXXXX)
+const GEM_BID_REGEX = /^GEM\/\d{4}\/[A-Z]\/\d{6,8}$/;
+
 let activeRepairsTab = 'register';
 let activePassForPaymentType = 'non_gem';
 let activePoType = 'purchase_order';
@@ -494,10 +567,11 @@ async function router() {
       appEl.innerHTML = renderAppShell(renderCommitteeView(meetingsRes.data || [], indentsRes.data || [], bidsRes.data || [], paramMtg, paramDoc), 'committee');
       bindCommitteeEvents(meetingsRes.data || [], indentsRes.data || [], bidsRes.data || []);
     } else if (route === 'delivery') {
-      const [ordersRes, vouchersRes, deptsRes] = await Promise.all([
+      const [ordersRes, vouchersRes, deptsRes, inspectionsRes] = await Promise.all([
         api.getOrders().catch(() => ({ data: [] })),
         api.getVouchers().catch(() => ({ data: [] })),
         api.getDepartments().catch(() => ({ data: [] })),
+        api.getInspections().catch(() => ({ data: [] })),
       ]);
       appEl.innerHTML = renderAppShell(renderDeliveryView(ordersRes.data || [], vouchersRes.data || [], deptsRes.data || []), 'delivery');
       bindDeliveryEvents(ordersRes.data || [], vouchersRes.data || [], deptsRes.data || []);
@@ -1250,6 +1324,11 @@ function renderIndentsView(depts, indents) {
           <textarea id="indentDesc" class="form-control" required placeholder="Detailed description & parameters searched on GeM..."></textarea>
         </div>
         <div class="form-group full-width">
+          <label class="form-label">Specification Report (Optional) — PDF, DOC, DOCX, XLS, XLSX, PNG, JPG (max 10MB)</label>
+          <input type="file" id="indentSpecFile" class="form-control" accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg" style="padding:0.4rem;" />
+          <small id="indentSpecFileStatus" style="font-size:0.8rem;color:var(--text-secondary);"></small>
+        </div>
+        <div class="form-group full-width">
           <button type="submit" class="btn btn-primary">
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
             Submit Purchase Indent
@@ -1278,6 +1357,7 @@ function renderIndentsView(depts, indents) {
               <th>Total Cost (₹)</th>
               <th>Fund Type</th>
               <th>Status</th>
+              <th>Spec Report</th>
               <th>Download Documents</th>
             </tr>
           </thead>
@@ -1291,6 +1371,19 @@ function renderIndentsView(depts, indents) {
                 <td>₹${parseFloat(i.total_cost).toLocaleString('en-IN')}</td>
                 <td><span class="badge badge-info">${i.fund_type}</span></td>
                 <td><span class="badge badge-warning">${i.status}</span></td>
+                <td>
+                  ${i.spec_file_name
+                    ? `<div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;">
+                         <a href="/api/indents/${i.id}/spec-file/view" target="_blank" class="btn btn-sm btn-outline" title="View ${i.spec_file_name}">👁 View</a>
+                         <a href="/api/indents/${i.id}/spec-file/download" class="btn btn-sm btn-secondary" title="Download ${i.spec_file_name}">⬇ Download</a>
+                         <button class="btn btn-sm btn-danger" onclick="deleteIndentSpec(${i.id})" title="Delete">🗑</button>
+                       </div>
+                       <small style="display:block;font-size:0.72rem;color:var(--text-secondary);margin-top:3px;overflow:hidden;text-overflow:ellipsis;max-width:160px;white-space:nowrap;" title="${i.spec_file_name}">${i.spec_file_name}</small>`
+                    : `<label class="btn btn-sm btn-outline" style="cursor:pointer;white-space:nowrap;">
+                         📎 Upload <input type="file" style="display:none" accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg" onchange="uploadIndentSpec(${i.id}, this)">
+                       </label>`
+                  }
+                </td>
                 <td>
                   <div style="display:flex;gap:5px;flex-wrap:wrap;">
                     <button class="btn btn-primary btn-sm" title="Purchase Indent (Govt. Fund)" onclick="handleDownloadDoc('DOC-12', '${i.id}')">Purchase Indent</button>
@@ -1309,19 +1402,40 @@ function renderIndentsView(depts, indents) {
 }
 
 function bindIndentsEvents() {
+  makeSearchable('indentDept');
+
   document.getElementById('indentForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const payload = {
-      fund_type: document.getElementById('fundType').value,
-      budget_head: document.getElementById('budgetHead').value,
-      dept_id: document.getElementById('indentDept').value,
-      item_name: document.getElementById('indentTitle').value,
-      quantity: document.getElementById('indentQty').value,
-      unit_cost: document.getElementById('indentCost').value,
-      item_description: document.getElementById('indentDesc').value
-    };
+    const fd = new FormData();
+    fd.append('fund_type', document.getElementById('fundType').value);
+    fd.append('budget_head', document.getElementById('budgetHead').value);
+    fd.append('dept_id', document.getElementById('indentDept').value);
+    fd.append('item_name', document.getElementById('indentTitle').value);
+    fd.append('quantity', document.getElementById('indentQty').value);
+    fd.append('unit_cost', document.getElementById('indentCost').value);
+    fd.append('item_description', document.getElementById('indentDesc').value);
+    const fileInput = document.getElementById('indentSpecFile');
+    if (fileInput?.files[0]) {
+      const f = fileInput.files[0];
+      const ALLOWED_TYPES = [
+        'application/pdf','application/msword',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'application/vnd.ms-excel',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'image/jpeg','image/png','image/webp','text/plain'
+      ];
+      if (!ALLOWED_TYPES.includes(f.type)) {
+        alert('Invalid file type. Only PDF, DOC, DOCX, XLS, XLSX, PNG, JPG, WEBP allowed.');
+        return;
+      }
+      if (f.size > 10 * 1024 * 1024) {
+        alert('File too large. Maximum allowed size is 10MB.');
+        return;
+      }
+      fd.append('specification_file', f);
+    }
     try {
-      await api.createIndent(payload);
+      await api.createIndent(fd);
       alert('Purchase Indent created successfully!');
       router();
     } catch (err) {
@@ -1329,6 +1443,45 @@ function bindIndentsEvents() {
     }
   });
 }
+
+window.uploadIndentSpec = async (indentId, fileInput) => {
+  const file = fileInput.files[0];
+  if (!file) return;
+  const ALLOWED = [
+    'application/pdf','application/msword',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'application/vnd.ms-excel',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'image/jpeg','image/png','image/webp'
+  ];
+  if (!ALLOWED.includes(file.type)) {
+    alert('Invalid file type. Only PDF, DOC, DOCX, XLS, XLSX, PNG, JPG allowed.');
+    return;
+  }
+  if (file.size > 10 * 1024 * 1024) {
+    alert('File size exceeds 10MB limit.');
+    return;
+  }
+  const fd = new FormData();
+  fd.append('specification_file', file);
+  try {
+    await api.uploadIndentSpecFile(indentId, fd);
+    alert('Specification report uploaded successfully!');
+    router();
+  } catch (err) {
+    alert('Upload error: ' + err.message);
+  }
+};
+
+window.deleteIndentSpec = async (indentId) => {
+  if (!confirm('Delete the uploaded specification report? This cannot be undone.')) return;
+  try {
+    await api.deleteIndentSpecFile(indentId);
+    router();
+  } catch (err) {
+    alert('Delete error: ' + err.message);
+  }
+};
 
 // ----------------------------------------------------
 // 5. GUJARATI NOTE SHEETS VIEW (FORM-06)
@@ -1434,6 +1587,7 @@ function renderNotesView(indents) {
 }
 
 function bindNotesEvents() {
+  makeSearchable('noteIndentId');
   document.getElementById('noteForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const indentId = document.getElementById('noteIndentId').value;
@@ -1836,6 +1990,31 @@ function renderFinancialView(items = [], depts = []) {
 }
 
 function bindFinancialEvents(items = []) {
+  // Set max=today on date fields that must not be future
+  const today = new Date().toISOString().split('T')[0];
+  document.getElementById('finDdDate')?.setAttribute('max', today);
+  document.getElementById('finInwardDate')?.setAttribute('max', today);
+
+  // Real-time GeM Bid Number format validation
+  const finBidNoEl = document.getElementById('finBidNo');
+  if (finBidNoEl) {
+    finBidNoEl.setAttribute('placeholder', 'e.g. GEM/2025/B/6425148');
+    finBidNoEl.addEventListener('blur', (e) => {
+      const val = e.target.value.trim().toUpperCase();
+      const errEl = document.getElementById('finBidNoError');
+      if (errEl) errEl.remove();
+      if (val && !GEM_BID_REGEX.test(val)) {
+        const err = document.createElement('small');
+        err.id = 'finBidNoError';
+        err.style.cssText = 'color:#ef4444;font-size:0.78rem;display:block;margin-top:3px;';
+        err.textContent = '⚠ Invalid format. Must be GEM/YYYY/B/XXXXXXX (e.g. GEM/2025/B/6425148)';
+        e.target.parentNode.appendChild(err);
+      } else if (val) {
+        e.target.value = val;
+      }
+    });
+  }
+
   // Auto-convert numeric Amount to Words
   const amountInput = document.getElementById('finAmount');
   const wordsInput = document.getElementById('finAmountWords');
@@ -1892,6 +2071,20 @@ function bindFinancialEvents(items = []) {
   // Form submission
   document.getElementById('finForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    // GeM Bid number validation
+    const bidNoVal = (document.getElementById('finBidNo')?.value || '').trim().toUpperCase();
+    if (bidNoVal && !GEM_BID_REGEX.test(bidNoVal)) {
+      alert('Invalid Bid Number format.\nMust be: GEM/YYYY/B/XXXXXXX\nExample: GEM/2025/B/6425148');
+      document.getElementById('finBidNo')?.focus();
+      return;
+    }
+    // Cross-date validation
+    const startDate = document.getElementById('finBidStartDate')?.value;
+    const endDate = document.getElementById('finBidEndDate')?.value;
+    if (startDate && endDate && endDate < startDate) {
+      alert('Bid End Date cannot be before Bid Start Date.');
+      return;
+    }
     const payload = {
       email_address: document.getElementById('finEmail')?.value.trim() || null,
       department: document.getElementById('finDept')?.value.trim() || null,
@@ -2013,6 +2206,11 @@ function renderScrutinyView(bids, evaluations = [], selectedBidId = null) {
           <textarea id="scrutinyReason" class="form-control" placeholder="Specify exact non-compliance reasons..."></textarea>
         </div>
 
+        <div class="form-group full-width">
+          <label class="form-label">Specification Report (Optional) — PDF, DOC, DOCX, XLS, XLSX, PNG, JPG (max 10MB)</label>
+          <input type="file" id="indentSpecFile" class="form-control" accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg" style="padding:0.4rem;" />
+          <small id="indentSpecFileStatus" style="font-size:0.8rem;color:var(--text-secondary);"></small>
+        </div>
         <div class="form-group full-width">
           <button type="submit" class="btn btn-primary">
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
@@ -2176,6 +2374,7 @@ function renderScrutinyView(bids, evaluations = [], selectedBidId = null) {
 }
 
 function bindScrutinyEvents(bids = []) {
+  makeSearchable('activeBidSelect');
   const bidSelect = document.getElementById('activeBidSelect');
   const activeBidId = bidSelect?.value;
   const currentBid = bids.find(b => String(b.id) === String(activeBidId)) || bids[0] || null;
@@ -2481,6 +2680,11 @@ function renderCommitteeView(meetings = [], indents = [], bids = [], selectedMee
         <div class="form-group full-width">
           <label class="form-label">Rate Reasonability Certification</label>
           <textarea id="committeeReasonability" class="form-control" rows="2" required>The L1 rate quoted is verified against market survey and found reasonable.</textarea>
+        </div>
+        <div class="form-group full-width">
+          <label class="form-label">Specification Report (Optional) — PDF, DOC, DOCX, XLS, XLSX, PNG, JPG (max 10MB)</label>
+          <input type="file" id="indentSpecFile" class="form-control" accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg" style="padding:0.4rem;" />
+          <small id="indentSpecFileStatus" style="font-size:0.8rem;color:var(--text-secondary);"></small>
         </div>
         <div class="form-group full-width">
           <button type="submit" class="btn btn-primary">
@@ -4405,6 +4609,14 @@ function renderCommitteeView(meetings = [], indents = [], bids = [], selectedMee
 }
 
 function bindCommitteeEvents(meetings = [], indents = [], bids = []) {
+  makeSearchable('activeMeetingSelect');
+  makeSearchable('committeeIndentId');
+  makeSearchable('committeeBidId');
+
+  // Set min=today on meeting date field
+  const meetingDateInput = document.getElementById('committeeDate');
+  if (meetingDateInput) meetingDateInput.setAttribute('min', new Date().toISOString().split('T')[0]);
+
   const activeMeetingSelect = document.getElementById('activeMeetingSelect');
   const activeMeetingId = activeMeetingSelect?.value;
 
@@ -4452,6 +4664,11 @@ function bindCommitteeEvents(meetings = [], indents = [], bids = []) {
 
     if (!ref || !l1 || !amount) {
       alert('Please fill all mandatory fields');
+      return;
+    }
+
+    if (date && date < new Date().toISOString().split('T')[0]) {
+      alert('Committee meeting date cannot be in the past.');
       return;
     }
 
@@ -4852,6 +5069,63 @@ function renderDeliveryView(orders = [], vouchers = [], depts = []) {
           <div>
             <div style="display:flex; align-items:center; gap:0.5rem;">
               <h3 class="card-title" style="font-size:1.1rem; font-weight:700;">
+                🔍 DOC-37: Technical Inspection Report
+              </h3>
+              <span class="badge badge-success" style="font-size:0.75rem;">🔒 Official LDCE Format</span>
+            </div>
+            <p style="font-size:0.85rem; color:var(--text-secondary); margin-top:0.25rem;">
+              Technical inspection committee report for goods received against purchase order.
+            </p>
+          </div>
+          <div class="flex gap-2">
+            <button type="button" id="downloadInspectionReportTopBtn" class="btn btn-primary btn-sm flex items-center gap-1">
+              <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+              Download DOC-37 (.docx)
+            </button>
+          </div>
+        </div>
+
+        <form id="inspectionReportForm" class="form-grid" style="padding:1.5rem; gap:1.25rem;">
+          <!-- Order Auto-populate Selector -->
+          <div class="form-group full-width" style="background:var(--bg-secondary); padding:1rem; border-radius:8px; border:1px solid var(--border-color);">
+            <label class="form-label" style="font-weight:600; color:var(--primary); margin-bottom:0.4rem;">
+              ⚡ Auto-populate from Active Purchase Order:
+            </label>
+            <select id="inspOrderSelect" class="form-control" style="font-weight:500;">
+              <option value="">-- Choose Purchase Order to Pre-Fill Data --</option>
+              ${orders.map(o => `
+                <option value="${o.id}">
+                  PO #${o.order_no || o.id} - ${o.item_name || 'Item'} (${o.supplier_name || 'Vendor'}) - ₹${Number(o.total_value || o.total_cost || 0).toLocaleString('en-IN')}
+                </option>
+              `).join('')}
+            </select>
+          </div>
+
+          <div class="form-group full-width" style="display:grid; grid-template-columns:1fr 1fr; gap:1.5rem;">
+            <!-- Column 1: Order & Delivery Details -->
+            <div style="background:var(--bg-secondary); border:1px solid var(--border-color); border-radius:8px; padding:1.25rem; display:flex; flex-direction:column; gap:0.9rem;">
+              <h4 style="font-size:0.95rem; font-weight:700; color:var(--accent-blue, #2563EB); margin:0 0 0.5rem 0; padding-bottom:0.5rem; border-bottom:1px solid var(--border-color);">
+                📦 Order &amp; Delivery Details
+              </h4>
+
+              <div>
+                <label class="form-label" style="font-size:0.82rem; font-weight:600;">Item Name / Description</label>
+                <input type="text" id="insp_item_name" class="form-control" value="${selectedOrder?.item_name || ''}" placeholder="e.g. A4 size Duplex Scanner (Canon DR-C230)" style="font-size:0.85rem;" />
+              </div>
+
+              <div>
+                <label class="form-label" style="font-size:0.82rem; font-weight:600;">Item Make / Model</label>
+                <input type="text" id="insp_make_model" class="form-control" placeholder="e.g. Canon DR-C230" style="font-size:0.85rem;" />
+              </div>
+
+              <div>
+                <label class="form-label" style="font-size:0.82rem; font-weight:600;">Consignee Department</label>
+                <input type="text" id="insp_consignee_dept" class="form-control" value="${selectedOrder?.dept_name || ''}" placeholder="e.g. Information Technology" style="font-size:0.85rem;" />
+              </div>
+
+              <div>
+                <label class="form-label" style="font-size:0.82rem; font-weight:600;">Party / Supplier Name</label>
+                <input type="text" id="insp_supplier_name" class="form-control" value="${selectedOrder?.supplier_name || ''}" placeholder="e.g. M/s Earth Syscom Pvt. Ltd." style="font-size:0.85rem;" />
               </div>
 
               <div>
@@ -5398,6 +5672,19 @@ function bindDeliveryEvents(orders = [], vouchers = [], depts = []) {
       }
     });
   });
+
+  // Apply searchable dropdowns to key selects
+  makeSearchable('mrOrderSelect');
+  makeSearchable('inspOrderSelect');
+  makeSearchable('passOrderSelect');
+  makeSearchable('mr_dept_name');
+
+  // Set max=today on receipt/installation dates
+  const todayStr = new Date().toISOString().split('T')[0];
+  document.getElementById('mr_receipt_date')?.setAttribute('max', todayStr);
+  document.getElementById('mr_installation_date')?.setAttribute('max', todayStr);
+  document.getElementById('insp_receipt_date')?.setAttribute('max', todayStr);
+  document.getElementById('insp_date')?.setAttribute('max', todayStr);
 
   // Order Dropdown Auto-Fill for Material Receipt
   const mrOrderSelect = document.getElementById('mrOrderSelect');
@@ -7603,96 +7890,6 @@ function bindRepairsEvents(depts = [], requests = []) {
       if (inqNoEl) inqNoEl.value = 'LDCE/store/CAMC-Canon/2019-20/337';
       if (inqDateEl) inqDateEl.value = '2020-01-31';
       if (lastDateEl) lastDateEl.value = '2020-06-12';
-      if (itemDescEl) itemDescEl.value = 'CAMC of Canon IR 2002 Copier machine';
-      if (itemQtyEl) itemQtyEl.value = '01 No.';
-
-      compVendors = [
-        { name: 'AKSH Services', address: "1-Anand Bhavan, Abadnagar Bopal, A'bad", rate: '2500.00', tax: '450.00', other: '0.00', total: '2950.00', tc: 'Payment within 30 days' },
-        { name: 'FAST Services', address: "I-2, GF-Kumkum Residency B/h Satyam Hospital, Chandkheda A'bad", rate: '2800.00', tax: '504.00', other: '0.00', total: '3304.00', tc: '1 Year Warranty' },
-        { name: 'KARAN Enterprise', address: "C-10 Appts, Central jail road, Subhashbridge, A'bad", rate: '3100.00', tax: '558.00', other: '0.00', total: '3658.00', tc: 'Doorstep service' }
-      ];
-
-      renderCompVendorCards();
-      updateCompPreview();
-    });
-
-    // Autofill from equipment
-    if (autofillEl) {
-      autofillEl.addEventListener('change', (e) => {
-        const reqId = e.target.value;
-        const selected = requests.find(r => String(r.id) === String(reqId));
-        if (selected) {
-          if (statementForEl) statementForEl.value = `Repair of ${selected.equipment_name}`;
-          if (itemDescEl) itemDescEl.value = `Repairing of ${selected.equipment_name}`;
-          if (itemQtyEl) itemQtyEl.value = '01 No.';
-          updateCompPreview();
-        }
-      });
-    }
-
-    [statementForEl, inqNoEl, inqDateEl, lastDateEl, openingDateEl, itemDescEl, itemQtyEl].forEach(input => {
-      input?.addEventListener('input', updateCompPreview);
-      input?.addEventListener('change', updateCompPreview);
-    });
-
-    renderCompVendorCards();
-    updateCompPreview();
-
-    // Form Submit / Download DOC-42
-    document.getElementById('compStatementForm')?.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const btn = document.getElementById('btnDownloadCompDoc');
-      const origText = btn.innerHTML;
-      btn.disabled = true;
-      btn.innerHTML = '⏳ Generating DOC-42...';
-
-      const payload = {
-        fund_type: compFundType,
-        is_non_govt: compFundType === 'Non-Govt Fund',
-        statement_for: statementForEl?.value?.trim() || '',
-        inquiry_no: inqNoEl?.value?.trim() || '',
-        inquiry_date: inqDateEl?.value || '',
-        last_date: lastDateEl?.value || '',
-        opening_date: openingDateEl?.value || '',
-        items: [
-          {
-            item_name: itemDescEl?.value?.trim() || '',
-            qty: itemQtyEl?.value?.trim() || '',
-            rates: compVendors.map(v => v.rate ? parseFloat(v.rate).toLocaleString('en-IN', { minimumFractionDigits: 2 }) : '')
-          }
-        ],
-        vendors: compVendors.map(v => ({
-          name: v.name || '',
-          address: v.address || '',
-          rate: v.rate ? parseFloat(v.rate).toLocaleString('en-IN', { minimumFractionDigits: 2 }) : '',
-          tax: v.tax ? parseFloat(v.tax).toLocaleString('en-IN', { minimumFractionDigits: 2 }) : '',
-          other: v.other ? parseFloat(v.other).toLocaleString('en-IN', { minimumFractionDigits: 2 }) : '',
-          total: v.total ? parseFloat(v.total).toLocaleString('en-IN', { minimumFractionDigits: 2 }) : '',
-          tc: v.tc || ''
-        }))
-      };
-
-      try {
-        await api.downloadDocumentPost('DOC-42', payload);
-      } catch (err) {
-        alert('Error generating Comparative Statement: ' + err.message);
-      } finally {
-        btn.disabled = false;
-        btn.innerHTML = origText;
-      }
-    });
-
-    return;
-  }
-
-  // If in Inquiry Letter tab:
-  if (activeRepairsTab === 'inquiry') {
-    const deptEl = document.getElementById('inq_dept');
-    const finYearEl = document.getElementById('inq_fin_year');
-    const refNoEl = document.getElementById('inq_ref_no');
-    const dateEl = document.getElementById('inq_date');
-    const vendorNameEl = document.getElementById('inq_vendor_name');
-    const vendorAddressEl = document.getElementById('inq_vendor_address');
     const subjectEl = document.getElementById('inq_subject');
     const superscriptedEl = document.getElementById('inq_superscribed');
     const lastDateEl = document.getElementById('inq_last_date');
@@ -9561,7 +9758,7 @@ function renderDocumentsView({ indents = [], bids = [], meetings = [], orders = 
 
     ${phaseCard(6, 'Goods Delivery, Inspection & Bill Passing', '#06B6D4', [
     { docId: 'DOC-36', name: 'Department Material Receipt Note', note: 'Select the purchase order', selector: sel('ord-36', orderOpts, 'Select Purchase Order') },
-    { docId: 'DOC-37', name: 'Technical Inspection Report', note: 'Select the voucher', selector: sel('vch-37', voucherOpts, 'Select Voucher') },
+    { docId: 'DOC-37', name: 'Technical Inspection Report', note: 'Select the purchase order (auto-finds latest inspection)', selector: sel('ord-37', orderOpts, 'Select Purchase Order') },
     { docId: 'DOC-38', name: 'Pass for Payment Voucher', note: 'Select the voucher', selector: sel('vch-38', voucherOpts, 'Select Voucher') },
     { docId: 'DOC-39', name: 'Checklist D & E – Bill Verification', note: 'Select the voucher', selector: sel('vch-39', voucherOpts, 'Select Voucher') },
     { docId: 'DOC-40', name: 'Procurement Progress Status Report', note: 'Financial year', selector: yearSel('yr-40') },
@@ -9617,7 +9814,7 @@ const DOC_ENTITY_MAP = {
   'DOC-33': () => ({ entityId: document.getElementById('mtg-33')?.value }),
   'DOC-34': () => ({ entityId: document.getElementById('mtg-34')?.value }),
   'DOC-36': () => ({ entityId: document.getElementById('ord-36')?.value }),
-  'DOC-37': () => ({ entityId: document.getElementById('vch-37')?.value }),
+  'DOC-37': () => ({ entityId: document.getElementById('ord-37')?.value }),
   'DOC-38': () => ({ entityId: document.getElementById('vch-38')?.value }),
   'DOC-39': () => ({ entityId: document.getElementById('vch-39')?.value }),
   'DOC-40': () => ({ entityId: null, extra: { fin_year: document.getElementById('yr-40')?.value || '2026-27' } }),

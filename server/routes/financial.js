@@ -168,6 +168,37 @@ router.post('/instruments', async (req, res) => {
     });
   }
 
+  // Official GeM Bid Number Validation: GEM/YYYY/B/XXXXXXX (e.g. GEM/2026/B/7586906)
+  const cleanBidNo = (bid_order_no || '').trim().toUpperCase();
+  const GEM_BID_REGEX = /^GEM\/\d{4}\/[A-Z]\/\d{6,8}$/;
+  if (!GEM_BID_REGEX.test(cleanBidNo)) {
+    return res.status(400).json({
+      success: false,
+      error: 'Invalid Bid Number format. Official GeM Bid Number must follow the format GEM/YYYY/B/XXXXXXX (e.g. GEM/2026/B/7586906 or GEM/2025/B/6425148).'
+    });
+  }
+
+  // Date Validation
+  const todayStr = new Date().toISOString().split('T')[0];
+  if (dd_date && dd_date.substring(0, 10) > todayStr) {
+    return res.status(400).json({
+      success: false,
+      error: 'D.D./e-PBG Date cannot be a future date. Please enter the actual date the instrument was issued.'
+    });
+  }
+  if (inward_date && inward_date.substring(0, 10) > todayStr) {
+    return res.status(400).json({
+      success: false,
+      error: 'Inward receipt date cannot be in the future. Please enter the actual receipt date.'
+    });
+  }
+  if (bid_start_date && bid_end_date && bid_end_date.substring(0, 10) < bid_start_date.substring(0, 10)) {
+    return res.status(400).json({
+      success: false,
+      error: 'Bid End Date cannot be earlier than Bid Start Date.'
+    });
+  }
+
   try {
     const result = await db.query(
       `INSERT INTO financial_instruments 

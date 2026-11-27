@@ -11,3 +11,4 @@ coverage/
 *.docx
 *.md
 !README.md
+generate_system_flow_doc.js

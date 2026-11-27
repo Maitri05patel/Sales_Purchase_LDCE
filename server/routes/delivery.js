@@ -18,6 +18,47 @@ router.get('/orders', async (req, res) => {
   }
 });
 
+// Get all inspections
+router.get('/inspections', async (req, res) => {
+  try {
+    const result = await db.query(`
+      SELECT ins.*, po.order_no, po.order_date, po.quantity, po.unit_price, po.total_value,
+             po.supplier_name, po.supplier_address,
+             i.item_name, d.name as dept_name
+      FROM inspections ins
+      JOIN purchase_orders po ON ins.order_id = po.id
+      LEFT JOIN indents i ON po.indent_id = i.id
+      LEFT JOIN departments d ON i.dept_id = d.id
+      ORDER BY ins.id DESC
+    `);
+    res.json({ success: true, data: result.rows });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Get single inspection by id
+router.get('/inspections/:id', async (req, res) => {
+  try {
+    const result = await db.query(`
+      SELECT ins.*, po.order_no, po.order_date, po.quantity, po.unit_price, po.total_value,
+             po.supplier_name, po.supplier_address,
+             i.item_name, d.name as dept_name
+      FROM inspections ins
+      JOIN purchase_orders po ON ins.order_id = po.id
+      LEFT JOIN indents i ON po.indent_id = i.id
+      LEFT JOIN departments d ON i.dept_id = d.id
+      WHERE ins.id = $1
+    `, [req.params.id]);
+    if (result.rows.length === 0) {
+      return res.status(404).json({ success: false, error: 'Inspection not found' });
+    }
+    res.json({ success: true, data: result.rows[0] });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 // Create Inspection (FORM-10)
 router.post('/inspections', async (req, res) => {
   const {
@@ -27,6 +68,18 @@ router.post('/inspections', async (req, res) => {
 
   if (!order_id || !invoice_no_date || !serial_numbers) {
     return res.status(400).json({ success: false, error: 'Missing mandatory inspection fields' });
+  }
+
+  // Date validation: Receipt and Inspection cannot be in the future; Inspection cannot precede Receipt
+  const todayStr = new Date().toISOString().split('T')[0];
+  if (receipt_date && receipt_date.substring(0, 10) > todayStr) {
+    return res.status(400).json({ success: false, error: 'Goods receipt date cannot be in the future.' });
+  }
+  if (inspection_date && inspection_date.substring(0, 10) > todayStr) {
+    return res.status(400).json({ success: false, error: 'Technical inspection date cannot be in the future.' });
+  }
+  if (receipt_date && inspection_date && inspection_date.substring(0, 10) < receipt_date.substring(0, 10)) {
+    return res.status(400).json({ success: false, error: 'Inspection date cannot precede the goods receipt date.' });
   }
 
   try {

@@ -21,12 +21,47 @@ router.get('/bids', async (req, res) => {
 // Create a new Bid
 router.post('/bids', async (req, res) => {
   const { bid_no, indent_id, bid_publish_date, bid_end_date, bid_opening_date } = req.body;
+  if (!bid_no) {
+    return res.status(400).json({ success: false, error: 'Bid number is required.' });
+  }
+
+  // Official GeM Bid format validation: GEM/YYYY/B/XXXXXXX (e.g. GEM/2026/B/7586906)
+  const cleanBidNo = bid_no.trim().toUpperCase();
+  const GEM_BID_REGEX = /^GEM\/\d{4}\/[A-Z]\/\d{6,8}$/;
+  if (!GEM_BID_REGEX.test(cleanBidNo)) {
+    return res.status(400).json({
+      success: false,
+      error: 'Invalid Bid Number format. Official GeM Bid Number must follow the format GEM/YYYY/B/XXXXXXX (e.g. GEM/2026/B/7586906).'
+    });
+  }
+
+  // Date validation
+  const todayStr = new Date().toISOString().split('T')[0];
+  if (bid_end_date && bid_end_date.substring(0, 10) < todayStr) {
+    return res.status(400).json({
+      success: false,
+      error: 'Bid End Date cannot be in the past for a new bid.'
+    });
+  }
+  if (bid_publish_date && bid_end_date && bid_end_date.substring(0, 10) < bid_publish_date.substring(0, 10)) {
+    return res.status(400).json({
+      success: false,
+      error: 'Bid End Date cannot be earlier than Bid Publish Date.'
+    });
+  }
+  if (bid_end_date && bid_opening_date && bid_opening_date.substring(0, 10) < bid_end_date.substring(0, 10)) {
+    return res.status(400).json({
+      success: false,
+      error: 'Bid Opening Date cannot be earlier than Bid End Date.'
+    });
+  }
+
   try {
     const result = await db.executeTransaction(async (client) => {
       const resBid = await client.query(
         `INSERT INTO bids (bid_no, indent_id, bid_publish_date, bid_end_date, bid_opening_date, status)
          VALUES ($1, $2, $3, $4, $5, 'Published') RETURNING *`,
-        [bid_no, indent_id || null, bid_publish_date, bid_end_date, bid_opening_date]
+        [cleanBidNo, indent_id || null, bid_publish_date, bid_end_date, bid_opening_date]
       );
       if (indent_id) {
         await client.query("UPDATE indents SET status = 'Bid_Published' WHERE id = $1", [indent_id]);

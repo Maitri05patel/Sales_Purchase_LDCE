@@ -249,12 +249,31 @@ export const api = {
 
   // Indents & Note Sheets
   getIndents: () => fetchApi('/indents'),
-  createIndent: (data) => fetchApi('/indents', { method: 'POST', body: data }),
+  createIndent: (data) => {
+    if (data instanceof FormData) {
+      return fetch(`${API_BASE}/indents`, { method: 'POST', body: data }).then(async r => {
+        const json = await r.json();
+        if (!r.ok) throw new Error(json.error || 'Failed to create indent');
+        return json;
+      });
+    }
+    return fetchApi('/indents', { method: 'POST', body: data });
+  },
   getIndentFull: (id) => fetchApi(`/indents/${id}/full`),
   saveSpecs: (id, data) => fetchApi(`/indents/${id}/specs`, { method: 'POST', body: data }),
   saveAtc: (id, data) => fetchApi(`/indents/${id}/atc`, { method: 'POST', body: data }),
   saveNoteSheet: (id, data) => fetchApi(`/indents/${id}/note-sheet`, { method: 'POST', body: data }),
   getDocxNoteUrl: (id) => `${API_BASE}/indents/${id}/docx-note`,
+  uploadIndentSpecFile: (id, formData) => {
+    return fetch(`${API_BASE}/indents/${id}/spec-file`, { method: 'POST', body: formData }).then(async r => {
+      const json = await r.json();
+      if (!r.ok) throw new Error(json.error || 'Failed to upload specification file');
+      return json;
+    });
+  },
+  deleteIndentSpecFile: (id) => fetchApi(`/indents/${id}/spec-file`, { method: 'DELETE' }),
+  getIndentSpecFileViewUrl: (id) => `${API_BASE}/indents/${id}/spec-file/view`,
+  getIndentSpecFileDownloadUrl: (id) => `${API_BASE}/indents/${id}/spec-file/download`,
 
   // Financial Ledger
   getFinancialInstruments: (params = {}) => {
@@ -291,6 +310,7 @@ export const api = {
 
   // Delivery & Pass for Payment
   getOrders: () => fetchApi('/delivery/orders'),
+  getInspections: () => fetchApi('/delivery/inspections'),
   createInspection: (data) => fetchApi('/delivery/inspections', { method: 'POST', body: data }),
   createVoucher: (data) => fetchApi('/delivery/vouchers', { method: 'POST', body: data }),
   getVouchers: () => fetchApi('/delivery/vouchers'),

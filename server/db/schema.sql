@@ -90,6 +90,11 @@ CREATE TABLE IF NOT EXISTS indents (
     total_cost NUMERIC(14,2) NOT NULL CHECK (total_cost >= 0),
     gem_details VARCHAR(150),
     status VARCHAR(50) DEFAULT 'Initiated', -- Initiated, Specs_Defined, Admin_Approved, Bid_Published, Scrutinized, Sanctioned, Completed
+    spec_file_path VARCHAR(500),
+    spec_file_name VARCHAR(255),
+    spec_file_size INT,
+    spec_file_mimetype VARCHAR(100),
+    spec_file_uploaded_at TIMESTAMP WITH TIME ZONE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );

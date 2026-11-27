@@ -160,16 +160,47 @@ async function fetchOrder(order_id) {
   return res.rows[0];
 }
 
-async function fetchInspection(inspection_id) {
-  const res = await db.query(`
-    SELECT ins.*, po.order_no, po.supplier_name, po.supplier_address, po.total_value,
+async function fetchInspection(id) {
+  if (!id || id === '0' || id === 'undefined' || id === 'null') return null;
+  // Try by inspection id
+  let res = await db.query(`
+    SELECT ins.*, po.order_no, po.order_date, po.quantity, po.unit_price, po.total_value,
+           po.supplier_name, po.supplier_address,
            i.item_name, d.name as dept_name
     FROM inspections ins
     JOIN purchase_orders po ON ins.order_id = po.id
     LEFT JOIN indents i ON po.indent_id = i.id
     LEFT JOIN departments d ON i.dept_id = d.id
-    WHERE ins.id = $1`, [inspection_id]);
-  return res.rows[0];
+    WHERE ins.id = $1`, [id]).catch(() => ({ rows: [] }));
+  if (res.rows.length > 0) return res.rows[0];
+
+  // Try by order_id
+  res = await db.query(`
+    SELECT ins.*, po.order_no, po.order_date, po.quantity, po.unit_price, po.total_value,
+           po.supplier_name, po.supplier_address,
+           i.item_name, d.name as dept_name
+    FROM inspections ins
+    JOIN purchase_orders po ON ins.order_id = po.id
+    LEFT JOIN indents i ON po.indent_id = i.id
+    LEFT JOIN departments d ON i.dept_id = d.id
+    WHERE ins.order_id = $1
+    ORDER BY ins.id DESC LIMIT 1`, [id]).catch(() => ({ rows: [] }));
+  if (res.rows.length > 0) return res.rows[0];
+
+  // Try by voucher_id
+  res = await db.query(`
+    SELECT ins.*, po.order_no, po.order_date, po.quantity, po.unit_price, po.total_value,
+           po.supplier_name, po.supplier_address,
+           i.item_name, d.name as dept_name
+    FROM payment_vouchers v
+    JOIN inspections ins ON v.inspection_id = ins.id
+    JOIN purchase_orders po ON ins.order_id = po.id
+    LEFT JOIN indents i ON po.indent_id = i.id
+    LEFT JOIN departments d ON i.dept_id = d.id
+    WHERE v.id = $1`, [id]).catch(() => ({ rows: [] }));
+  if (res.rows.length > 0) return res.rows[0];
+
+  return null;
 }
 
 async function fetchVoucher(voucher_id) {

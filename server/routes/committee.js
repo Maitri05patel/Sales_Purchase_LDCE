@@ -29,6 +29,12 @@ router.post('/meetings', async (req, res) => {
     return res.status(400).json({ success: false, error: 'Missing mandatory committee sanction fields' });
   }
 
+  // Prevent past dates for newly scheduled meetings
+  const todayStr = new Date().toISOString().split('T')[0];
+  if (meeting_date && meeting_date.substring(0, 10) < todayStr) {
+    return res.status(400).json({ success: false, error: 'Meeting date cannot be scheduled in the past. Please select today or a future date.' });
+  }
+
   try {
     const result = await db.executeTransaction(async (client) => {
       const resMeet = await client.query(
