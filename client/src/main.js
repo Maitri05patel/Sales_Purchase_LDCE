@@ -775,8 +775,8 @@ async function router() {
         api.getDepartments().catch(() => ({ data: [] })),
         api.getInspections().catch(() => ({ data: [] })),
       ]);
-      appEl.innerHTML = renderAppShell(renderDeliveryView(ordersRes.data || [], vouchersRes.data || [], deptsRes.data || []), 'delivery');
-      bindDeliveryEvents(ordersRes.data || [], vouchersRes.data || [], deptsRes.data || []);
+      appEl.innerHTML = renderAppShell(renderDeliveryView(ordersRes.data || [], vouchersRes.data || [], deptsRes.data || [], inspectionsRes.data || []), 'delivery');
+      bindDeliveryEvents(ordersRes.data || [], vouchersRes.data || [], deptsRes.data || [], inspectionsRes.data || []);
     } else if (route === 'templates') {
       appEl.innerHTML = renderAppShell(renderTemplatesView(), 'templates');
     } else if (route === 'documents') {
@@ -5135,7 +5135,7 @@ function bindCommitteeEvents(meetings = [], indents = [], bids = []) {
 // ----------------------------------------------------
 let activeDeliveryTab = 'receipt';
 
-function renderDeliveryView(orders = [], vouchers = [], depts = []) {
+function renderDeliveryView(orders = [], vouchers = [], depts = [], inspections = []) {
   const selectedOrder = orders[0] || null;
   const initialQty = selectedOrder?.quantity || selectedOrder?.indent_qty || 2;
   const initialTotal = selectedOrder?.total_value || selectedOrder?.total_cost || 28360;
@@ -5412,6 +5412,63 @@ function renderDeliveryView(orders = [], vouchers = [], depts = []) {
             </button>
           </div>
         </form>
+      </div>
+
+      <!-- Recorded Inspections History Table -->
+      <div class="card" style="margin-bottom:1.5rem;">
+        <div class="card-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
+          <h3 class="card-title">📋 Recorded Technical Inspections (${inspections.length})</h3>
+          <span style="font-size:0.8rem; color:var(--text-secondary);">Click "Load" to populate the form above or "DOC-37" to download.</span>
+        </div>
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Order No</th>
+                <th>Item Name</th>
+                <th>Department</th>
+                <th>Receipt Date</th>
+                <th>Inspection Date</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${inspections.length === 0 ? `
+                <tr>
+                  <td colspan="8" style="text-align:center; padding:1.5rem; color:var(--text-secondary);">
+                    No recorded inspection reports found in database yet.
+                  </td>
+                </tr>
+              ` : inspections.map((ins, idx) => `
+                <tr>
+                  <td><strong>${idx + 1}</strong></td>
+                  <td><strong>${ins.order_no || 'PO #' + ins.order_id}</strong></td>
+                  <td>${ins.item_name || 'Procured Equipment'}</td>
+                  <td>${ins.dept_name || '-'}</td>
+                  <td>${ins.receipt_date ? new Date(ins.receipt_date).toLocaleDateString('en-GB') : '-'}</td>
+                  <td>${ins.inspection_date ? new Date(ins.inspection_date).toLocaleDateString('en-GB') : '-'}</td>
+                  <td>
+                    <span class="badge ${ins.working_status && ins.working_status.toLowerCase().includes('accepted') ? 'badge-success' : 'badge-primary'}">
+                      ${ins.working_status || 'Accepted'}
+                    </span>
+                  </td>
+                  <td>
+                    <div style="display:flex; gap:0.35rem;">
+                      <button type="button" class="btn btn-sm btn-outline load-inspection-btn" data-id="${ins.id}" title="Load this inspection into form">
+                        Load
+                      </button>
+                      <button type="button" class="btn btn-sm btn-primary" onclick="handleDownloadDoc('DOC-37', ${ins.order_id || ins.id})" title="Download Technical Inspection Report">
+                        DOC-37
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
       </div>
     ` : activeDeliveryTab === 'voucher' ? `
       <!-- PASS FOR PAYMENT CERTIFICATE (DOC-38 / FORM-11) -->
@@ -5822,7 +5879,7 @@ function renderDeliveryView(orders = [], vouchers = [], depts = []) {
   `;
 }
 
-function bindDeliveryEvents(orders = [], vouchers = [], depts = []) {
+function bindDeliveryEvents(orders = [], vouchers = [], depts = [], inspections = []) {
   // Tab Switcher
   document.querySelectorAll('.delivery-tab-btn').forEach(btn => {
     btn.addEventListener('click', (e) => {
@@ -5830,8 +5887,8 @@ function bindDeliveryEvents(orders = [], vouchers = [], depts = []) {
       if (tab) {
         activeDeliveryTab = tab;
         const appEl = document.getElementById('app');
-        appEl.innerHTML = renderAppShell(renderDeliveryView(orders, vouchers, depts), 'delivery');
-        bindDeliveryEvents(orders, vouchers, depts);
+        appEl.innerHTML = renderAppShell(renderDeliveryView(orders, vouchers, depts, inspections), 'delivery');
+        bindDeliveryEvents(orders, vouchers, depts, inspections);
       }
     });
   });
@@ -5984,6 +6041,52 @@ function bindDeliveryEvents(orders = [], vouchers = [], depts = []) {
 
   document.getElementById('downloadInspectionReportTopBtn')?.addEventListener('click', downloadInspectionReport);
   document.getElementById('downloadInspectionReportBottomBtn')?.addEventListener('click', downloadInspectionReport);
+
+  // Handle Load Inspection into Form from History table
+  document.querySelectorAll('.load-inspection-btn').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      const insId = e.currentTarget.getAttribute('data-id');
+      const ins = inspections.find(i => String(i.id) === String(insId));
+      if (!ins) return;
+
+      const inspOrderSel = document.getElementById('inspOrderSelect');
+      if (inspOrderSel && ins.order_id) inspOrderSel.value = ins.order_id;
+
+      const itemName = document.getElementById('insp_item_name');
+      const deptName = document.getElementById('insp_consignee_dept');
+      const supName = document.getElementById('insp_supplier_name');
+      const supAddr = document.getElementById('insp_supplier_address');
+      const ordNo = document.getElementById('insp_order_no');
+      const ordDate = document.getElementById('insp_order_date');
+      const receiptDate = document.getElementById('insp_receipt_date');
+      const inspDate = document.getElementById('insp_date');
+      const totalAmount = document.getElementById('insp_total_amount');
+      const qtyInst = document.getElementById('insp_qty_inst');
+      const remarks = document.getElementById('insp_remarks');
+      const acceptance = document.getElementById('insp_acceptance_status');
+
+      if (itemName && ins.item_name) itemName.value = ins.item_name;
+      if (deptName && ins.dept_name) deptName.value = ins.dept_name;
+      if (supName && ins.supplier_name) supName.value = ins.supplier_name;
+      if (supAddr && ins.supplier_address) supAddr.value = ins.supplier_address;
+      if (ordNo && ins.order_no) ordNo.value = ins.order_no;
+      if (ordDate && ins.order_date) {
+        try { ordDate.value = new Date(ins.order_date).toISOString().split('T')[0]; } catch (_) {}
+      }
+      if (receiptDate && ins.receipt_date) {
+        try { receiptDate.value = new Date(ins.receipt_date).toISOString().split('T')[0]; } catch (_) {}
+      }
+      if (inspDate && ins.inspection_date) {
+        try { inspDate.value = new Date(ins.inspection_date).toISOString().split('T')[0]; } catch (_) {}
+      }
+      if (totalAmount && ins.total_value) totalAmount.value = ins.total_value;
+      if (qtyInst && ins.po_qty) qtyInst.value = `${String(ins.po_qty).padStart(2, '0')} Nos.`;
+      if (remarks && ins.serial_numbers) remarks.value = `Serial Nos: ${ins.serial_numbers}`;
+      if (acceptance && ins.working_status) acceptance.value = ins.working_status;
+
+      document.getElementById('inspectionReportForm')?.scrollIntoView({ behavior: 'smooth' });
+    });
+  });
 
   // Pass for Payment Order Dropdown Auto-Fill
   const passOrderSelect = document.getElementById('passOrderSelect');
@@ -8053,6 +8156,96 @@ function bindRepairsEvents(depts = [], requests = []) {
       if (inqNoEl) inqNoEl.value = 'LDCE/store/CAMC-Canon/2019-20/337';
       if (inqDateEl) inqDateEl.value = '2020-01-31';
       if (lastDateEl) lastDateEl.value = '2020-06-12';
+      if (itemDescEl) itemDescEl.value = 'CAMC of Canon IR 2002 Copier machine';
+      if (itemQtyEl) itemQtyEl.value = '01 No.';
+
+      compVendors = [
+        { name: 'AKSH Services', address: "1-Anand Bhavan, Abadnagar Bopal, A'bad", rate: '2500.00', tax: '450.00', other: '0.00', total: '2950.00', tc: 'Payment within 30 days' },
+        { name: 'FAST Services', address: "I-2, GF-Kumkum Residency B/h Satyam Hospital, Chandkheda A'bad", rate: '2800.00', tax: '504.00', other: '0.00', total: '3304.00', tc: '1 Year Warranty' },
+        { name: 'KARAN Enterprise', address: "C-10 Appts, Central jail road, Subhashbridge, A'bad", rate: '3100.00', tax: '558.00', other: '0.00', total: '3658.00', tc: 'Doorstep service' }
+      ];
+
+      renderCompVendorCards();
+      updateCompPreview();
+    });
+
+    // Autofill from equipment
+    if (autofillEl) {
+      autofillEl.addEventListener('change', (e) => {
+        const reqId = e.target.value;
+        const selected = requests.find(r => String(r.id) === String(reqId));
+        if (selected) {
+          if (statementForEl) statementForEl.value = `Repair of ${selected.equipment_name}`;
+          if (itemDescEl) itemDescEl.value = `Repairing of ${selected.equipment_name}`;
+          if (itemQtyEl) itemQtyEl.value = '01 No.';
+          updateCompPreview();
+        }
+      });
+    }
+
+    [statementForEl, inqNoEl, inqDateEl, lastDateEl, openingDateEl, itemDescEl, itemQtyEl].forEach(input => {
+      input?.addEventListener('input', updateCompPreview);
+      input?.addEventListener('change', updateCompPreview);
+    });
+
+    renderCompVendorCards();
+    updateCompPreview();
+
+    // Form Submit / Download DOC-42
+    document.getElementById('compStatementForm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('btnDownloadCompDoc');
+      const origText = btn.innerHTML;
+      btn.disabled = true;
+      btn.innerHTML = '⏳ Generating DOC-42...';
+
+      const payload = {
+        fund_type: compFundType,
+        is_non_govt: compFundType === 'Non-Govt Fund',
+        statement_for: statementForEl?.value?.trim() || '',
+        inquiry_no: inqNoEl?.value?.trim() || '',
+        inquiry_date: inqDateEl?.value || '',
+        last_date: lastDateEl?.value || '',
+        opening_date: openingDateEl?.value || '',
+        items: [
+          {
+            item_name: itemDescEl?.value?.trim() || '',
+            qty: itemQtyEl?.value?.trim() || '',
+            rates: compVendors.map(v => v.rate ? parseFloat(v.rate).toLocaleString('en-IN', { minimumFractionDigits: 2 }) : '')
+          }
+        ],
+        vendors: compVendors.map(v => ({
+          name: v.name || '',
+          address: v.address || '',
+          rate: v.rate ? parseFloat(v.rate).toLocaleString('en-IN', { minimumFractionDigits: 2 }) : '',
+          tax: v.tax ? parseFloat(v.tax).toLocaleString('en-IN', { minimumFractionDigits: 2 }) : '',
+          other: v.other ? parseFloat(v.other).toLocaleString('en-IN', { minimumFractionDigits: 2 }) : '',
+          total: v.total ? parseFloat(v.total).toLocaleString('en-IN', { minimumFractionDigits: 2 }) : '',
+          tc: v.tc || ''
+        }))
+      };
+
+      try {
+        await api.downloadDocumentPost('DOC-42', payload);
+      } catch (err) {
+        alert('Error generating Comparative Statement: ' + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = origText;
+      }
+    });
+
+    return;
+  }
+
+  // If in Inquiry Letter tab:
+  if (activeRepairsTab === 'inquiry') {
+    const deptEl = document.getElementById('inq_dept');
+    const finYearEl = document.getElementById('inq_fin_year');
+    const refNoEl = document.getElementById('inq_ref_no');
+    const dateEl = document.getElementById('inq_date');
+    const vendorNameEl = document.getElementById('inq_vendor_name');
+    const vendorAddressEl = document.getElementById('inq_vendor_address');
     const subjectEl = document.getElementById('inq_subject');
     const superscriptedEl = document.getElementById('inq_superscribed');
     const lastDateEl = document.getElementById('inq_last_date');
