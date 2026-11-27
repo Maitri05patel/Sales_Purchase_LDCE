@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const db = require('../config/db');
+const { authorize } = require('../middleware/auth');
 
 // Get all bids
 router.get('/bids', async (req, res) => {
@@ -19,7 +20,7 @@ router.get('/bids', async (req, res) => {
 });
 
 // Create a new Bid
-router.post('/bids', async (req, res) => {
+router.post('/bids', authorize('StoreOfficer'), async (req, res) => {
   const { bid_no, indent_id, bid_publish_date, bid_end_date, bid_opening_date } = req.body;
   if (!bid_no) {
     return res.status(400).json({ success: false, error: 'Bid number is required.' });
@@ -88,7 +89,7 @@ router.get('/evaluations/:bidId', async (req, res) => {
 });
 
 // Update scrutiny parameters for a bid
-router.put('/bids/:id/params', async (req, res) => {
+router.put('/bids/:id/params', authorize('ExpertMember', 'StoreOfficer', 'HOD'), async (req, res) => {
   const { scrutiny_params } = req.body;
   if (!Array.isArray(scrutiny_params)) {
     return res.status(400).json({ success: false, error: 'scrutiny_params must be an array of strings' });
@@ -105,7 +106,7 @@ router.put('/bids/:id/params', async (req, res) => {
 });
 
 // Add bidder technical evaluation (FORM-08)
-router.post('/evaluations', async (req, res) => {
+router.post('/evaluations', authorize('ExpertMember', 'StoreOfficer', 'HOD'), async (req, res) => {
   const {
     bid_id,
     bidder_name,

@@ -1,10 +1,12 @@
 const express = require('express');
 const router = express.Router();
 const db = require('../config/db');
+const { authorize } = require('../middleware/auth');
 const ExcelJS = require('exceljs');
 
+
 // Get all financial instruments
-router.get('/instruments', async (req, res) => {
+router.get('/instruments', authorize('StoreOfficer', 'Principal', 'AccountsOfficer'), async (req, res) => {
   const { type, status } = req.query;
   let queryText = 'SELECT * FROM financial_instruments WHERE 1=1';
   const params = [];
@@ -29,7 +31,7 @@ router.get('/instruments', async (req, res) => {
 });
 
 // Export EMD / e-PBG Ledger to Excel matching LDCE Excel Register format
-router.get('/export-excel', async (req, res) => {
+router.get('/export-excel', authorize('StoreOfficer', 'Principal', 'AccountsOfficer'), async (req, res) => {
   try {
     const result = await db.query('SELECT * FROM financial_instruments ORDER BY id ASC');
     const records = result.rows;
@@ -136,7 +138,8 @@ router.get('/export-excel', async (req, res) => {
 });
 
 // Create financial instrument (FORM-07 / Excel Row)
-router.post('/instruments', async (req, res) => {
+router.post('/instruments', authorize('StoreOfficer', 'AccountsOfficer', 'Principal'), async (req, res) => {
+
   const {
     sr_no,
     email_address,
@@ -240,7 +243,7 @@ router.post('/instruments', async (req, res) => {
 });
 
 // Update status (e.g. Refunded to Vendor, Deposited in Account)
-router.put('/instruments/:id/status', async (req, res) => {
+router.put('/instruments/:id/status', authorize('StoreOfficer', 'AccountsOfficer'), async (req, res) => {
   const id = req.params.id;
   const { status, refund_ref } = req.body;
   try {

@@ -4,6 +4,7 @@ const path = require('path');
 const fs = require('fs');
 const multer = require('multer');
 const db = require('../config/db');
+const { authorize } = require('../middleware/auth');
 const { generateGujaratiNoteSheetDocx } = require('../services/docxGenerator');
 
 // Setup upload directory for specification reports
@@ -161,7 +162,7 @@ router.get('/:id/full', async (req, res) => {
 });
 
 // Create/Update Specifications (FORM-04)
-router.post('/:id/specs', async (req, res) => {
+router.post('/:id/specs', authorize('ExpertMember', 'StoreOfficer', 'HOD'), async (req, res) => {
   const indentId = req.params.id;
   const { detailed_specs, spec_notes, expert_signatures, consignees } = req.body;
 
@@ -208,7 +209,7 @@ router.post('/:id/specs', async (req, res) => {
 });
 
 // Create/Update ATC Terms (FORM-05)
-router.post('/:id/atc', async (req, res) => {
+router.post('/:id/atc', authorize('ExpertMember', 'StoreOfficer', 'HOD'), async (req, res) => {
   const indentId = req.params.id;
   const {
     delivery_location, installation_scope, service_interval,
@@ -245,7 +246,7 @@ router.post('/:id/atc', async (req, res) => {
 });
 
 // Create/Update Gujarati Note Sheet (FORM-06)
-router.post('/:id/note-sheet', async (req, res) => {
+router.post('/:id/note-sheet', authorize('StoreOfficer', 'HOD', 'DeptRep'), async (req, res) => {
   const indentId = req.params.id;
   const {
     dept_id, scheme_year, item_name_guj, qty_str, total_amount,
@@ -278,7 +279,7 @@ router.post('/:id/note-sheet', async (req, res) => {
 });
 
 // Export Editable Gujarati Note Sheet as Microsoft Word (.docx) Document!
-router.get('/:id/docx-note', async (req, res) => {
+router.get('/:id/docx-note', authorize('StoreOfficer', 'Principal', 'HOD'), async (req, res) => {
   const indentId = req.params.id;
   try {
     const noteRes = await db.query(

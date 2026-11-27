@@ -3,6 +3,8 @@ const cors = require('cors');
 const path = require('path');
 require('dotenv').config();
 
+const { authenticate, authorize } = require('./middleware/auth');
+
 const app = express();
 const PORT = process.env.PORT || 5000;
 
@@ -16,7 +18,28 @@ app.use(express.urlencoded({ extended: true }));
 // Serve uploaded specification files statically
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
-// Register Module Routes
+// ============================================================
+// PUBLIC ROUTES (No Authentication Required)
+// ============================================================
+app.use('/api/auth', require('./routes/auth'));
+
+// Health Check (public)
+app.get('/api/health', (req, res) => {
+  res.json({
+    status: 'online',
+    system: 'LDCE Store & Purchase Management System API',
+    database: 'PostgreSQL ldce_purchase_sales',
+    timestamp: new Date().toISOString()
+  });
+});
+
+// ============================================================
+// PROTECTED ROUTES (Authentication Required)
+// All routes below require a valid JWT token
+// ============================================================
+app.use('/api', authenticate);
+
+// Register Module Routes (all protected by authenticate above)
 app.use('/api/masters', require('./routes/masters'));
 app.use('/api/cte', require('./routes/cte'));
 app.use('/api/indents', require('./routes/indents'));
@@ -28,16 +51,6 @@ app.use('/api/repairs', require('./routes/repairs'));
 app.use('/api/dashboard', require('./routes/dashboard'));
 app.use('/api/documents', require('./routes/documents'));
 
-// Health Check
-app.get('/api/health', (req, res) => {
-  res.json({
-    status: 'online',
-    system: 'LDCE Store & Purchase Management System API',
-    database: 'PostgreSQL ldce_purchase_sales',
-    timestamp: new Date().toISOString()
-  });
-});
-
 // Global Error Handler
 app.use((err, req, res, next) => {
   console.error('Unhandled API Error:', err.stack);
@@ -48,6 +61,7 @@ app.use((err, req, res, next) => {
 app.listen(PORT, () => {
   console.log(`=======================================================`);
   console.log(` LDCE Store & Purchase API Server running on port ${PORT}`);
+  console.log(` JWT Authentication: ENABLED`);
   console.log(` PostgreSQL DB Target: postgres://postgres:root@localhost:5432/ldce_purchase_sales`);
   console.log(`=======================================================`);
 });

@@ -185,8 +185,9 @@ window.downloadTemplate = async (templatePath) => {
   }
 };
 
-// Current User Persona State (For Faculty Review & Demo)
-let currentRole = localStorage.getItem('ldce_user_role') || 'Principal';
+// Current authenticated user state (from JWT login)
+let currentUser = api.getStoredUser();
+let currentRole = currentUser?.role || 'Principal';
 
 const ROLES = [
   'Principal',
@@ -198,9 +199,36 @@ const ROLES = [
   'DLPCMember'
 ];
 
+// Demo credentials shown on login page with rich role metadata
+const DEMO_CREDENTIALS = [
+  { role: 'Principal / Director', name: 'Dr. C. H. Vithalani', email: 'principal@ldce.ac.in', dept: 'Head of Institution', badge: 'Executive Authority', color: '#1e40af' },
+  { role: 'Store Officer', name: 'Prof. M. B. Patel', email: 'store@ldce.ac.in', dept: 'Central Store Section', badge: 'Procurement Incharge', color: '#b45309' },
+  { role: 'Head of Department', name: 'Dr. D. A. Parikh', email: 'hod@ldce.ac.in', dept: 'Computer Eng. Dept', badge: 'Demand & Approval', color: '#047857' },
+  { role: 'Dept. Representative', name: 'Prof. T. J. Raval', email: 'deptrep@ldce.ac.in', dept: 'Applied Mechanics Dept', badge: 'Indent & Verification', color: '#c2410c' },
+  { role: 'Expert Committee', name: 'Prof. N. K. Patel', email: 'expert@ldce.ac.in', dept: 'Electrical / IT Committee', badge: 'Technical Scrutiny', color: '#b91c1c' },
+  { role: 'Accounts Officer', name: 'Shri K. R. Vyas', email: 'accounts@ldce.ac.in', dept: 'Accounts & Finance Branch', badge: 'Financial Sanction', color: '#0f766e' },
+  { role: 'DLPC / DPC Member', name: 'Prof. S. M. Desai', email: 'dlpc@ldce.ac.in', dept: 'Central Purchase Body', badge: 'Committee Member', color: '#6d28d9' },
+];
+
+// Primary default landing route tailored to each role
+const ROLE_HOME_ROUTES = {
+  Principal: 'dashboard',
+  StoreOfficer: 'dashboard',
+  HOD: 'indents',
+  DeptRep: 'indents',
+  ExpertMember: 'scrutiny',
+  AccountsOfficer: 'financial',
+  DLPCMember: 'committee'
+};
+
+function getRoleHomeRoute(role) {
+  return ROLE_HOME_ROUTES[role] || 'indents';
+}
+
 // ============================================================
 // ROLE-BASED ACCESS CONTROL (RBAC) ENGINE
-// Access levels: hidden | view | create | approve | manage
+// Only strictly relevant sections are visible for each role.
+// Irrelevant sections are completely removed ('hidden') from navigation.
 // ============================================================
 const ROLE_PERMISSIONS = {
   Principal: {
@@ -344,38 +372,26 @@ function renderAccessBanner(route) {
   if (level === 'view') {
     return `<div class="access-banner access-banner-view">
       <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-      <span>Viewing as <strong>${roleLabel}</strong> — ${label}. You can view data but cannot modify records.</span>
+      <span>Viewing as <strong>${roleLabel}</strong> &mdash; ${label}. You can view data but cannot modify records.</span>
     </div>`;
   }
   if (level === 'approve') {
     return `<div class="access-banner access-banner-approve">
       <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z"/><path d="m9 12 2 2 4-4"/></svg>
-      <span>Signed in as <strong>${roleLabel}</strong> — ${label}. You can review records and approve or sign.</span>
+      <span>Signed in as <strong>${roleLabel}</strong> &mdash; ${label}. You can review records and approve or sign.</span>
     </div>`;
   }
   if (level === 'manage') {
     return `<div class="access-banner access-banner-manage">
       <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
-      <span>Signed in as <strong>${roleLabel}</strong> — ${label}. You have full create, edit and delete privileges.</span>
+      <span>Signed in as <strong>${roleLabel}</strong> &mdash; ${label}. You have full operational control over this module.</span>
     </div>`;
   }
   // 'create'
   return `<div class="access-banner access-banner-create">
     <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
-    <span>Signed in as <strong>${roleLabel}</strong> — ${label}. You can create and submit new records.</span>
+    <span>Signed in as <strong>${roleLabel}</strong> &mdash; ${label}. You can draft and submit new records for approval.</span>
   </div>`;
-}
-
-function renderAccessDenied() {
-  return `
-    <div class="access-denied-card">
-      <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="color:var(--red-500)"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>
-      <h3>Access Restricted</h3>
-      <p>Your current role (<strong>${formatRoleName(currentRole)}</strong>) does not have access to this module.</p>
-      <p style="color:var(--neutral-500);font-size:0.85rem;margin-top:0.5rem;">Please switch to an authorized role or contact the system administrator.</p>
-      <a href="#/dashboard" class="btn btn-primary" style="margin-top:1rem;">Return to Dashboard</a>
-    </div>
-  `;
 }
 
 // Nav Items Data (route, label, icon SVG, section)
@@ -415,31 +431,45 @@ const NAV_ITEMS = [
   },
 ];
 
+function getDeliveryLabel(role) {
+  if (role === 'ExpertMember') return 'Technical Inspection';
+  if (role === 'DeptRep' || role === 'HOD') return 'Material Receipt & Inspection';
+  if (role === 'AccountsOfficer') return 'Payment Vouchers';
+  return 'Inspection & Vouchers';
+}
+
 function renderSidebarNav(activeRoute) {
   return NAV_ITEMS.map(section => {
     const visibleItems = section.items.filter(item => canAccess(item.route));
     if (visibleItems.length === 0) return '';
     return `
       <div class="nav-section-label">${section.section}</div>
-      ${visibleItems.map(item => `
-        <a href="#/${item.route}" class="nav-item ${activeRoute === item.route ? 'active' : ''}">
-          ${item.icon}
-          <span>${item.label}</span>
-        </a>
-      `).join('')}
+      ${visibleItems.map(item => {
+        const label = (item.route === 'delivery') ? getDeliveryLabel(currentRole) : item.label;
+        return `
+          <a href="#/${item.route}" class="nav-item ${activeRoute === item.route ? 'active' : ''}">
+            ${item.icon}
+            <span>${label}</span>
+          </a>
+        `;
+      }).join('')}
     `;
   }).join('');
 }
 
 function renderAppShell(contentHtml, activeRoute = 'dashboard') {
+  const user = currentUser || {};
+  const homeRoute = getRoleHomeRoute(currentRole);
   return `
     <aside class="sidebar">
       <div class="sidebar-header">
-        <div class="institution-logo">LD</div>
-        <div class="institution-title">
-          <h2>Store &amp; Purchase</h2>
-          <p>L.D. College of Engineering</p>
-        </div>
+        <a href="#/${homeRoute}" style="display:flex; align-items:center; gap:0.75rem; text-decoration:none;">
+          <div class="institution-logo">LD</div>
+          <div class="institution-title">
+            <h2>Store &amp; Purchase</h2>
+            <p>L.D. College of Engineering</p>
+          </div>
+        </a>
       </div>
       <nav class="sidebar-nav">
         ${renderSidebarNav(activeRoute)}
@@ -450,11 +480,17 @@ function renderAppShell(contentHtml, activeRoute = 'dashboard') {
         <div class="page-title">
           <h1>${getRouteTitle(activeRoute)}</h1>
         </div>
-        <div class="role-switcher-container">
-          <span class="role-badge">Role</span>
-          <select id="roleSelector" class="role-select">
-            ${ROLES.map(r => `<option value="${r}" ${r === currentRole ? 'selected' : ''}>${formatRoleName(r)}</option>`).join('')}
-          </select>
+        <div class="user-profile-container">
+          <div class="user-profile-badge">
+            <div class="user-avatar">${(user.name || 'U').charAt(0)}</div>
+            <div class="user-info">
+              <span class="user-name">${user.name || 'User'}</span>
+              <span class="user-role-label">${formatRoleName(user.role || 'Unknown')}</span>
+            </div>
+          </div>
+          <button id="logoutBtn" class="btn-logout" title="Sign Out">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+          </button>
         </div>
       </header>
       <main class="content-body">
@@ -478,6 +514,9 @@ function formatRoleName(role) {
 }
 
 function getRouteTitle(route) {
+  if (route === 'delivery') {
+    return getDeliveryLabel(currentRole);
+  }
   const titles = {
     dashboard: 'Executive Dashboard',
     masters: 'Departments & Governance',
@@ -495,20 +534,183 @@ function getRouteTitle(route) {
   return titles[route] || 'Store & Purchase Management System';
 }
 
+// ============================================================
+// LOGIN PAGE VIEW (Executive Enterprise Two-Panel Portal)
+// ============================================================
+function renderLoginPage() {
+  return `
+    <div class="login-page-wrapper">
+      <!-- Left Panel: Institutional Showcase -->
+      <div class="login-brand-panel">
+        <div class="brand-panel-content">
+          <div class="brand-header">
+            <div class="brand-seal">
+              <span class="seal-letter">LD</span>
+            </div>
+            <div class="brand-institution">
+              <h2>L.D. College of Engineering</h2>
+              <p class="brand-sub">Ahmedabad &bull; Established 1948 &bull; Govt. of Gujarat</p>
+            </div>
+          </div>
+
+          <div class="brand-hero">
+            <div class="brand-tag">
+              <span class="pulse-dot"></span>
+              <span>Autonomous Govt. Engineering College</span>
+            </div>
+            <h1 class="brand-title">Store &amp; Purchase Management System</h1>
+            <p class="brand-desc">
+              Integrated institutional procurement platform automating the end-to-end lifecycle—from annual CTE demand aggregation and GeM pre-bid note sheets to committee sanctions and final payment vouchers.
+            </p>
+          </div>
+
+          <div class="brand-features">
+            <div class="feature-item">
+              <div class="feature-icon">
+                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+              </div>
+              <div class="feature-text">
+                <strong>Gujarat Procurement Policy 2024 Compliant</strong>
+                <span>Rigorous DLPC (&le; ₹5 Lakhs) &amp; DPC (&gt; ₹5 Lakhs) committee governance</span>
+              </div>
+            </div>
+
+            <div class="feature-item">
+              <div class="feature-icon">
+                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+              </div>
+              <div class="feature-text">
+                <strong>GeM Portal Workflow Integration</strong>
+                <span>Automatic Gujarati note sheets, ATC generation &amp; EMD/e-PBG ledger tracking</span>
+              </div>
+            </div>
+
+            <div class="feature-item">
+              <div class="feature-icon">
+                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+              </div>
+              <div class="feature-text">
+                <strong>Role-Based Access &amp; Audit Trail</strong>
+                <span>Strict physical &amp; digital approval chains with zero unauthorized data leak</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="brand-footer">
+            <span>&copy; 2026 Store &amp; Purchase Section, L.D. College of Engineering</span>
+            <span class="badge-pill">Version 2.4.0</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Panel: Authentication & Persona Selector -->
+      <div class="login-auth-panel">
+        <div class="auth-panel-inner">
+          <div class="auth-header">
+            <span class="auth-category">Sign In Portal</span>
+            <h2>Institutional Authentication</h2>
+            <p>Enter your institutional email or select an authorized persona below.</p>
+          </div>
+
+          <!-- Login Form -->
+          <form id="loginForm" class="auth-form">
+            <div class="form-field">
+              <label for="loginEmail">Email Address</label>
+              <div class="input-with-icon">
+                <svg class="field-icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+                <input type="email" id="loginEmail" placeholder="e.g. principal@ldce.ac.in" required autocomplete="email" />
+              </div>
+            </div>
+
+            <div class="form-field">
+              <div class="field-label-row">
+                <label for="loginPassword">Password</label>
+                <span class="field-hint">Default: <code>ldce@2026</code></span>
+              </div>
+              <div class="input-with-icon">
+                <svg class="field-icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                <input type="password" id="loginPassword" placeholder="••••••••" required autocomplete="current-password" />
+              </div>
+            </div>
+
+            <div id="loginError" class="auth-error-banner" style="display:none;"></div>
+
+            <button type="submit" class="auth-submit-btn" id="loginSubmitBtn">
+              <span>Sign In to System</span>
+              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+            </button>
+          </form>
+
+          <!-- Quick Persona Selection -->
+          <div class="persona-section">
+            <div class="persona-header">
+              <div class="persona-title">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                <span>Select Role Persona (1-Click Fill)</span>
+              </div>
+              <span class="persona-hint">Click any role to test authorization</span>
+            </div>
+
+            <div class="persona-grid">
+              ${DEMO_CREDENTIALS.map(c => `
+                <div class="persona-card" data-email="${c.email}" style="--accent-border: ${c.color}">
+                  <div class="persona-avatar" style="background: ${c.color}">
+                    ${c.name.split(' ').map(n => n[0]).filter(ch => ch !== '.').slice(0, 2).join('')}
+                  </div>
+                  <div class="persona-meta">
+                    <div class="persona-role-row">
+                      <span class="persona-role">${c.role}</span>
+                      <span class="persona-tag">${c.badge}</span>
+                    </div>
+                    <span class="persona-name">${c.name}</span>
+                    <span class="persona-email">${c.email}</span>
+                  </div>
+                  <div class="persona-arrow">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 // Router & Controller
 async function router() {
-  const hash = window.location.hash || '#/dashboard';
+  // Sync currentUser/currentRole from stored auth
+  currentUser = api.getStoredUser();
+  currentRole = currentUser?.role || 'Principal';
+  const roleDefault = getRoleHomeRoute(currentRole);
+
+  const hash = window.location.hash || '#/' + roleDefault;
   const cleanHash = hash.split('?')[0];
-  const route = cleanHash.replace('#/', '') || 'dashboard';
+  let route = cleanHash.replace('#/', '') || roleDefault;
   const appEl = document.getElementById('app');
 
-  try {
-    if (!canAccess(route)) {
-      appEl.innerHTML = renderAppShell(renderAccessDenied(), route);
-      bindRoleSwitcher();
+  // ── Authentication Gate ──
+  if (route === 'login' || !api.isAuthenticated()) {
+    if (!api.isAuthenticated()) {
+      window.location.hash = '#/login';
+    }
+    appEl.innerHTML = renderLoginPage();
+    bindLoginEvents();
+    return;
+  }
+
+  // If the user lands on or attempts to access a route not permitted for their role,
+  // silently and immediately redirect them to their primary authorized section!
+  if (!canAccess(route)) {
+    const target = getRoleHomeRoute(currentRole);
+    if (route !== target) {
+      window.location.hash = '#/' + target;
       return;
     }
+  }
 
+  try {
     if (route === 'dashboard') {
       const data = await api.getDashboardMetrics();
       appEl.innerHTML = renderAppShell(renderDashboardView(data.data), 'dashboard');
@@ -614,20 +816,69 @@ async function router() {
       bindRepairsEvents(depts.data, requests.data);
     }
   } catch (err) {
-    appEl.innerHTML = renderAppShell(`<div class="card"><h3 style="color:var(--accent-red)">Error loading view: ${err.message}</h3></div>`, route);
+    appEl.innerHTML = renderAppShell(`<div class="card"><h3 style="color:var(--red-500)">Error loading view: ${err.message}</h3></div>`, route);
   }
 
-  // Bind Role Switcher
-  bindRoleSwitcher();
+  // Bind logout
+  bindLogoutEvent();
 }
 
-function bindRoleSwitcher() {
-  const selector = document.getElementById('roleSelector');
-  if (selector && !selector.hasAttribute('data-bound')) {
-    selector.setAttribute('data-bound', 'true');
-    selector.addEventListener('change', (e) => {
-      currentRole = e.target.value;
-      localStorage.setItem('ldce_user_role', currentRole);
+function bindLoginEvents() {
+  // Login form submission
+  const form = document.getElementById('loginForm');
+  if (form && !form.hasAttribute('data-bound')) {
+    form.setAttribute('data-bound', 'true');
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const email = document.getElementById('loginEmail').value.trim();
+      const password = document.getElementById('loginPassword').value;
+      const errorEl = document.getElementById('loginError');
+      const submitBtn = document.getElementById('loginSubmitBtn');
+
+      errorEl.style.display = 'none';
+      submitBtn.disabled = true;
+      submitBtn.innerHTML = '<span class="login-spinner"></span> <span>Signing in...</span>';
+
+      try {
+        await api.login(email, password);
+        currentUser = api.getStoredUser();
+        currentRole = currentUser?.role || 'Principal';
+        // Navigate directly to the role's tailored primary section
+        window.location.hash = '#/' + getRoleHomeRoute(currentRole);
+      } catch (err) {
+        errorEl.textContent = err.message;
+        errorEl.style.display = 'block';
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = `<span>Sign In to System</span><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>`;
+      }
+    });
+  }
+
+  // Quick-fill persona cards
+  const cards = document.querySelectorAll('.persona-card');
+  cards.forEach(card => {
+    card.addEventListener('click', () => {
+      cards.forEach(c => c.classList.remove('active'));
+      card.classList.add('active');
+      const emailInput = document.getElementById('loginEmail');
+      const pwdInput = document.getElementById('loginPassword');
+      if (emailInput && pwdInput) {
+        emailInput.value = card.dataset.email;
+        pwdInput.value = 'ldce@2026';
+        emailInput.focus();
+      }
+    });
+  });
+}
+
+function bindLogoutEvent() {
+  const logoutBtn = document.getElementById('logoutBtn');
+  if (logoutBtn && !logoutBtn.hasAttribute('data-bound')) {
+    logoutBtn.setAttribute('data-bound', 'true');
+    logoutBtn.addEventListener('click', () => {
+      api.logout();
+      currentUser = null;
+      currentRole = 'Principal';
       router();
     });
   }
@@ -5139,95 +5390,6 @@ function renderDeliveryView(orders = [], vouchers = [], depts = []) {
                   <input type="text" id="insp_order_no" class="form-control" value="${selectedOrder?.order_no || 'DTE/0215/08/2025'}" style="font-size:0.85rem;" />
                 </div>
                 <div>
-                  <label class="form-label" style="font-size:0.82rem; font-weight:600;">Order Date</label>
-                  <input type="date" id="insp_order_date" class="form-control" value="${selectedOrder?.order_date ? new Date(selectedOrder.order_date).toISOString().split('T')[0] : '2025-08-26'}" style="font-size:0.85rem;" />
-                </div>
-              </div>
-
-              <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.75rem;">
-                <div>
-                  <label class="form-label" style="font-size:0.82rem; font-weight:600;">Order Qty. for Institute</label>
-                  <input type="text" id="insp_qty_inst" class="form-control" value="${initialQty ? `${String(initialQty).padStart(2, '0')} Nos.` : '02 Nos.'}" style="font-size:0.85rem;" />
-                </div>
-                <div>
-                  <label class="form-label" style="font-size:0.82rem; font-weight:600;">Allocated Qty. to Dept.</label>
-                  <input type="text" id="insp_qty_dept" class="form-control" value="Allocated Qty. to Dept. 01 No." style="font-size:0.85rem;" />
-                </div>
-              </div>
-
-              <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.75rem;">
-                <div>
-                  <label class="form-label" style="font-size:0.82rem; font-weight:600;">Due date for supply</label>
-                  <input type="text" id="insp_due_date" class="form-control" value="As per P.O" style="font-size:0.85rem;" />
-                </div>
-                <div>
-                  <label class="form-label" style="font-size:0.82rem; font-weight:600;">Date of receipt in dept.</label>
-                  <input type="date" id="insp_receipt_date" class="form-control" value="${new Date().toISOString().split('T')[0]}" style="font-size:0.85rem;" />
-                </div>
-              </div>
-
-              <div>
-                <label class="form-label" style="font-size:0.82rem; font-weight:600;">Total Order Amount (₹)</label>
-                <input type="number" id="insp_total_amount" class="form-control" value="${initialTotal}" style="font-size:0.85rem;" />
-              </div>
-            </div>
-
-            <!-- Column 2: Inspection Findings & Signatures -->
-            <div style="background:var(--bg-secondary); border:1px solid var(--border-color); border-radius:8px; padding:1.25rem; display:flex; flex-direction:column; gap:0.9rem;">
-              <h4 style="font-size:0.95rem; font-weight:700; color:var(--accent-green, #10b981); margin:0 0 0.5rem 0; padding-bottom:0.5rem; border-bottom:1px solid var(--border-color);">
-                🔍 Technical Inspection Findings &amp; Committee
-              </h4>
-
-              <div>
-                <label class="form-label" style="font-size:0.82rem; font-weight:600;">Inspection Remarks (Observations / Test Results)</label>
-                <textarea id="insp_remarks" class="form-control" rows="3" style="font-size:0.85rem;" placeholder="Material inspected, tested, and found in working condition.">All units physically verified and matched with technical specifications. Working test completed successfully.</textarea>
-              </div>
-
-              <div style="display:grid; grid-template-columns:1fr 1.5fr; gap:0.75rem;">
-                <div>
-                  <label class="form-label" style="font-size:0.82rem; font-weight:600;">Any Deviation?</label>
-                  <select id="insp_deviation_select" class="form-control" style="font-size:0.85rem;">
-                    <option value="No">No</option>
-                    <option value="Yes">Yes</option>
-                  </select>
-                </div>
-                <div>
-                  <label class="form-label" style="font-size:0.82rem; font-weight:600;">Deviation Details (if yes)</label>
-                  <input type="text" id="insp_deviation_text" class="form-control" placeholder="Mention deviation if any" style="font-size:0.85rem;" />
-                </div>
-              </div>
-
-              <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.75rem;">
-                <div>
-                  <label class="form-label" style="font-size:0.82rem; font-weight:600;">Not Accepted / Accepted</label>
-                  <select id="insp_acceptance_status" class="form-control" style="font-size:0.85rem; font-weight:700; color:var(--accent-green);">
-                    <option value="Accepted">Accepted</option>
-                    <option value="Not Accepted">Not Accepted</option>
-                  </select>
-                </div>
-                <div>
-                  <label class="form-label" style="font-size:0.82rem; font-weight:600;">Date of Inspection</label>
-                  <input type="date" id="insp_date" class="form-control" value="${new Date().toISOString().split('T')[0]}" style="font-size:0.85rem;" />
-                </div>
-              </div>
-
-              <h5 style="font-size:0.88rem; font-weight:700; margin:0.5rem 0 0.2rem 0; color:var(--text-primary); border-top:1px dashed var(--border-color); padding-top:0.6rem;">
-                👥 Inspected By (Panel Signatories)
-              </h5>
-
-              <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.6rem;">
-                <div>
-                  <label class="form-label" style="font-size:0.8rem; font-weight:600;">Inspector 1 Name</label>
-                  <input type="text" id="insp_member1_name" class="form-control" placeholder="e.g. Prof. K. A. Dave" style="font-size:0.85rem;" />
-                </div>
-                <div>
-                  <label class="form-label" style="font-size:0.8rem; font-weight:600;">Inspector 1 Designation</label>
-                  <input type="text" id="insp_member1_desig" class="form-control" placeholder="e.g. Assistant Professor, IT" style="font-size:0.85rem;" />
-                </div>
-              </div>
-
-              <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.6rem;">
-                <div>
                   <label class="form-label" style="font-size:0.8rem; font-weight:600;">Inspector 2 Name</label>
                   <input type="text" id="insp_member2_name" class="form-control" placeholder="e.g. Prof. M. N. Shah" style="font-size:0.85rem;" />
                 </div>
@@ -5531,6 +5693,7 @@ function renderDeliveryView(orders = [], vouchers = [], depts = []) {
             </button>
           </div>
         </div>
+
 
         <div style="padding:1.5rem; display:flex; flex-direction:column; gap:1.5rem;">
           <!-- Dual Checklist Document Preview -->

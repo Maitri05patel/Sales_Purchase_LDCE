@@ -1,10 +1,42 @@
 const API_BASE = (import.meta.env.VITE_API_URL || 'http://localhost:5000') + '/api';
 
+// ============================================================
+// JWT Token Management
+// ============================================================
+function getToken() {
+  return localStorage.getItem('ldce_auth_token');
+}
+
+function setToken(token) {
+  localStorage.setItem('ldce_auth_token', token);
+}
+
+function clearAuth() {
+  localStorage.removeItem('ldce_auth_token');
+  localStorage.removeItem('ldce_auth_user');
+}
+
+function getStoredUser() {
+  const raw = localStorage.getItem('ldce_auth_user');
+  if (!raw) return null;
+  try { return JSON.parse(raw); } catch { return null; }
+}
+
+function setStoredUser(user) {
+  localStorage.setItem('ldce_auth_user', JSON.stringify(user));
+}
+
+// ============================================================
+// Core Fetch Wrapper with JWT & 401 Interceptor
+// ============================================================
 export async function fetchApi(endpoint, options = {}) {
   const url = `${API_BASE}${endpoint}`;
+  const token = getToken();
+
   const config = {
     headers: {
       'Content-Type': 'application/json',
+      ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
       ...options.headers,
     },
     ...options,
@@ -15,6 +47,15 @@ export async function fetchApi(endpoint, options = {}) {
   }
 
   const response = await fetch(url, config);
+
+  // Handle 401 — session expired or invalid token
+  if (response.status === 401) {
+    clearAuth();
+    window.location.hash = '#/login';
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.error || 'Session expired. Please log in again.');
+  }
+
   const data = await response.json();
   if (!response.ok || data.success === false) {
     throw new Error(data.error || 'API Request Failed');
@@ -72,6 +113,7 @@ const DOC_DEFAULT_NAMES = {
 };
 
 export async function downloadDocument(docId, entityId, extraParams = {}) {
+  const token = getToken();
   const hasComplexData = Object.values(extraParams).some(v => typeof v === 'object' && v !== null);
   let response;
 
@@ -80,16 +122,23 @@ export async function downloadDocument(docId, entityId, extraParams = {}) {
     const body = { ...(entityId ? { entityId } : {}), ...postData };
     response = await fetch(`${API_BASE}/documents/${docId}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(token ? { 'Authorization': `Bearer ${token}` } : {}) },
       body: JSON.stringify(body)
     });
   } else {
     const params = new URLSearchParams({ ...(entityId ? { entityId } : {}), ...extraParams }).toString();
     const url = `${API_BASE}/documents/${docId}${params ? '?' + params : ''}`;
-    response = await fetch(url);
+    response = await fetch(url, {
+      headers: token ? { 'Authorization': `Bearer ${token}` } : {}
+    });
   }
 
   if (!response.ok) {
+    if (response.status === 401) {
+      clearAuth();
+      window.location.hash = '#/login';
+      throw new Error('Session expired. Please log in again.');
+    }
     let errorMessage = 'Failed to generate document';
     try {
       const errorData = await response.json();
@@ -189,9 +238,17 @@ export async function downloadDocumentPost(docId, payload = {}) {
 }
 
 export async function downloadTemplate(templatePath) {
+  const token = getToken();
   const url = `${API_BASE}/documents/template?path=${encodeURIComponent(templatePath)}`;
-  const response = await fetch(url);
+  const response = await fetch(url, {
+    headers: token ? { 'Authorization': `Bearer ${token}` } : {}
+  });
   if (!response.ok) {
+    if (response.status === 401) {
+      clearAuth();
+      window.location.hash = '#/login';
+      throw new Error('Session expired. Please log in again.');
+    }
     let errorMessage = 'Failed to generate template';
     try {
       const errorData = await response.json();
@@ -229,10 +286,52 @@ export async function downloadTemplate(templatePath) {
   window.URL.revokeObjectURL(downloadUrl);
 }
 
+// ============================================================
+// Auth API Functions
+// ============================================================
+async function login(email, password) {
+  const url = `${API_BASE}/auth/login`;
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password })
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) {
+    throw new Error(data.error || 'Login failed.');
+  }
+  setToken(data.token);
+  setStoredUser(data.user);
+  return data;
+}
+
+async function getMe() {
+  return fetchApi('/auth/me');
+}
+
+function logout() {
+  clearAuth();
+  window.location.hash = '#/login';
+}
+
+function isAuthenticated() {
+  return !!getToken();
+}
+
 export const api = {
+  // Auth
+  login,
+  logout,
+  getMe,
+  isAuthenticated,
+  getToken,
+  getStoredUser,
+  clearAuth,
+
   downloadDocument,
   downloadDocumentPost,
   downloadTemplate,
+
   // Masters
   getDepartments: () => fetchApi('/masters/departments'),
   getUsers: () => fetchApi('/masters/users'),
