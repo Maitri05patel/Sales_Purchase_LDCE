@@ -215,12 +215,12 @@ class DOCDPCForwardingLetter {
     const meetingRef = data.meeting_ref || agenda.agenda_ref || '';
     const dateStr = data.meeting_date ? fmtDate(data.meeting_date) : (agenda.agenda_date ? fmtDate(agenda.agenda_date) : fmtDate(new Date()));
 
-    const itemName = agenda.item_name || data.item_name || 'Handling & Shifting Services';
-    const qty = agenda.qty || data.indent_qty || '';
-    const l1Vendor = agenda.l1_vendor || data.l1_vendor || 'Tousman Ventures Pvt. Ltd. અમદાવાદ';
-    const rawL1 = agenda.l1_amount || data.l1_amount || '549000';
-    const l1Amount = rawL1 ? parseFloat(rawL1).toLocaleString('en-IN') : '૫,૪૯,૦૦૦';
-    const l1AmountWords = rawL1 ? numToGujaratiWords(rawL1) : 'પાંચ લાખ ઓગણપચાસ હજાર';
+    const itemName = agenda.item_name || data.item_name || '';
+    const qty = agenda.qty || data.indent_qty || data.quantity || '';
+    const l1Vendor = agenda.l1_vendor || data.l1_vendor || '';
+    const rawL1 = agenda.l1_amount || data.l1_amount || 0;
+    const l1Amount = rawL1 ? parseFloat(rawL1).toLocaleString('en-IN') : '';
+    const l1AmountWords = rawL1 ? numToGujaratiWords(rawL1) : '';
 
     let logoBuffer = null;
     const logoPath = path.join(__dirname, '../../assets/ldce_logo.png');
@@ -514,14 +514,14 @@ class DOCDPCAgenda {
     const meetingRef = agenda.gem_meeting_ref || agenda.agenda_ref || data.meeting_ref || '_____';
     const meetingDate = agenda.gem_meeting_date || agenda.agenda_date || (data.meeting_date ? fmtDate(data.meeting_date) : '_____');
 
-    let deptName = agenda.gem_dept_name || data.dept_name || agenda.dept_name || 'ઇન્ફોર્મેશન ટેકનોલોજી';
+    let deptName = agenda.gem_dept_name || data.dept_name || agenda.dept_name || '';
     if (deptName.toLowerCase().endsWith('department')) {
       deptName = deptName.replace(/department/i, '').trim();
     }
 
-    const itemName = agenda.gem_item_name || agenda.item_name || data.item_name || 'સાધન સામગ્રી';
-    const qty = agenda.gem_qty || agenda.qty || data.indent_qty || data.quantity || '01 Nos.';
-    const estCost = agenda.gem_est_cost || agenda.est_cost || (data.est_cost ? parseFloat(data.est_cost).toLocaleString('en-IN') : 'xx,xx,xxx');
+    const itemName = agenda.gem_item_name || agenda.item_name || data.item_name || '';
+    const qty = agenda.gem_qty || agenda.qty || data.indent_qty || data.quantity || '';
+    const estCost = agenda.gem_est_cost || agenda.est_cost || (data.est_cost ? parseFloat(data.est_cost).toLocaleString('en-IN') : '');
     const adminApproval = agenda.gem_admin_approval || agenda.admin_approval || '૧) સીટીઈ/નબા ૨૦૨૪-૨૫/ટીઈડી-૫/Non-IT Infra./છ(આ)\n૨) સીટીઈ/નબા ૨૦૨૪-૨૫/ટીઈડી-૧૧/Non-IT Infra./છ(આ)\nતા.૨૦/૦૫/૨૦૨૪';
     const grantAvailability = agenda.gem_grant_avail || agenda.grant_avail || 'ગ્રાન્ટ ઉપલબ્ધ છે.';
     
@@ -785,8 +785,8 @@ class DOCInstituteBIDCertificate {
     }
 
     const instName = data.institute_name || 'એલ. ડી. કોલેજ ઓફ એન્જિનિયરિંગ, અમદાવાદ';
-    const itemName = agenda.item_name || data.item_name || 'Handling & Shifting Services';
-    const bidNo = data.bid_no || agenda.bid_no || 'GEM/2026/B/7586906';
+    const itemName = agenda.item_name || data.item_name || '...................';
+    const bidNo = data.bid_no || agenda.bid_no || '...................';
 
     const headerPara = new Paragraph({
       alignment: AlignmentType.CENTER,
@@ -871,10 +871,10 @@ class DOCL1InfoSheet {
     }
 
     const instName = data.institute_name || 'L.D College of Engg., Ahmedabad';
-    const bidNo = data.bid_no || agenda.bid_no || 'GEM/2026/B/7586906';
-    const emdCount = data.emd_bidders_count || agenda.emd_bidders_count || '2';
-    const nsicCount = data.nsic_bidders_count || agenda.nsic_bidders_count || '3';
-    const l1EmdDetails = data.l1_emd_details || agenda.l1_emd_details || data.emd_details || "Demand Draft No. '084779 of\nRs.15,300/- of\nkotak Mahindra Bank";
+    const bidNo = data.bid_no || agenda.bid_no || '-';
+    const emdCount = data.emd_bidders_count ?? agenda.emd_bidders_count ?? '0';
+    const nsicCount = data.nsic_bidders_count ?? agenda.nsic_bidders_count ?? '0';
+    const l1EmdDetails = data.l1_emd_details || agenda.l1_emd_details || data.emd_details || '-';
 
     const cellPadding = { top: 140, bottom: 140, left: 140, right: 140 };
 
@@ -1009,10 +1009,10 @@ class DOCL1InfoSheet {
     }
 
     const instName = data.institute_name || 'L.D College of Engg., Ahmedabad';
-    const bidNo = data.bid_no || agenda.bid_no || 'GEM/2026/B/7586906';
-    const emdCount = data.emd_bidders_count || agenda.emd_bidders_count || 2;
-    const nsicCount = data.nsic_bidders_count || agenda.nsic_bidders_count || 3;
-    const l1EmdDetails = data.l1_emd_details || agenda.l1_emd_details || data.emd_details || "Demand Draft No. '084779 of\nRs.15,300/- of\nkotak Mahindra Bank";
+    const bidNo = data.bid_no || agenda.bid_no || '-';
+    const emdCount = data.emd_bidders_count ?? agenda.emd_bidders_count ?? 0;
+    const nsicCount = data.nsic_bidders_count ?? agenda.nsic_bidders_count ?? 0;
+    const l1EmdDetails = data.l1_emd_details || agenda.l1_emd_details || data.emd_details || '-';
 
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('L1 INFO Sheet', {

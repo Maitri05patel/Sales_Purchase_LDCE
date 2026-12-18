@@ -20,7 +20,7 @@ router.get('/meetings', authorize('StoreOfficer', 'Principal', 'DLPCMember', 'Ac
 });
 
 // Create DLPC / DPC Sanction (FORM-09)
-router.post('/meetings', authorize('StoreOfficer', 'DLPCMember'), async (req, res) => {
+router.post('/meetings', authorize('StoreOfficer', 'DLPCMember', 'Principal'), async (req, res) => {
   const {
     committee_type, meeting_ref, meeting_date, indent_id, bid_id,
     l1_vendor, l1_amount, rate_reasonability, recommendation, attendee_ids, chk_b_verified, agenda_data

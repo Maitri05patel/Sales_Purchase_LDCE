@@ -3,14 +3,35 @@ const router = express.Router();
 const db = require('../config/db');
 const { authorize } = require('../middleware/auth');
 
-// Get purchase orders
+// Get purchase orders (auto-syncing any Sanctioned committee meetings that lack a PO row)
 router.get('/orders', async (req, res) => {
   try {
+    await db.query(`
+      INSERT INTO purchase_orders (order_no, indent_id, meeting_id, supplier_name, supplier_address, total_value, order_date)
+      SELECT
+        'PO/' || EXTRACT(YEAR FROM COALESCE(m.meeting_date, CURRENT_DATE))::int || '/' || m.id,
+        m.indent_id,
+        m.id,
+        m.l1_vendor,
+        '',
+        m.l1_amount,
+        COALESCE(m.meeting_date, CURRENT_DATE)
+      FROM committee_meetings m
+      WHERE m.status = 'Sanctioned'
+        AND COALESCE(m.l1_amount, 0) > 0
+        AND NOT EXISTS (SELECT 1 FROM purchase_orders po WHERE po.meeting_id = m.id)
+      ON CONFLICT (order_no) DO NOTHING
+    `);
+
     const result = await db.query(`
-      SELECT po.*, i.item_name, d.name as dept_name 
+      SELECT po.*, i.item_name, i.quantity, i.quantity as indent_qty, i.unit_cost as unit_price, i.total_cost,
+             d.name as dept_name, b.bid_no as gem_bid_no, b.bid_publish_date as gem_bid_date,
+             m.meeting_ref, m.committee_type
       FROM purchase_orders po
       LEFT JOIN indents i ON po.indent_id = i.id
       LEFT JOIN departments d ON i.dept_id = d.id
+      LEFT JOIN committee_meetings m ON po.meeting_id = m.id
+      LEFT JOIN bids b ON m.bid_id = b.id
       ORDER BY po.id DESC
     `);
     res.json({ success: true, data: result.rows });
@@ -23,9 +44,10 @@ router.get('/orders', async (req, res) => {
 router.get('/inspections', async (req, res) => {
   try {
     const result = await db.query(`
-      SELECT ins.*, po.order_no, po.order_date, po.quantity, po.unit_price, po.total_value,
+      SELECT ins.*, po.order_no, po.order_date, po.total_value,
              po.supplier_name, po.supplier_address,
-             i.item_name, d.name as dept_name
+             i.item_name, i.quantity, i.quantity as po_qty, i.unit_cost as unit_price,
+             d.name as dept_name
       FROM inspections ins
       JOIN purchase_orders po ON ins.order_id = po.id
       LEFT JOIN indents i ON po.indent_id = i.id
@@ -42,9 +64,10 @@ router.get('/inspections', async (req, res) => {
 router.get('/inspections/:id', async (req, res) => {
   try {
     const result = await db.query(`
-      SELECT ins.*, po.order_no, po.order_date, po.quantity, po.unit_price, po.total_value,
+      SELECT ins.*, po.order_no, po.order_date, po.total_value,
              po.supplier_name, po.supplier_address,
-             i.item_name, d.name as dept_name
+             i.item_name, i.quantity, i.quantity as po_qty, i.unit_cost as unit_price,
+             d.name as dept_name
       FROM inspections ins
       JOIN purchase_orders po ON ins.order_id = po.id
       LEFT JOIN indents i ON po.indent_id = i.id
@@ -100,25 +123,8 @@ router.post('/inspections', authorize('ExpertMember', 'DeptRep', 'StoreOfficer',
   }
 });
 
-// Get completed inspections list
-router.get('/inspections', async (req, res) => {
-  try {
-    const result = await db.query(`
-      SELECT ins.*, po.order_no, po.supplier_name, i.item_name, d.name as dept_name
-      FROM inspections ins
-      JOIN purchase_orders po ON ins.order_id = po.id
-      LEFT JOIN indents i ON po.indent_id = i.id
-      LEFT JOIN departments d ON i.dept_id = d.id
-      ORDER BY ins.id DESC
-    `);
-    res.json({ success: true, data: result.rows });
-  } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
-
 // Create Pass for Payment Voucher (FORM-11) with ACID calculation
-router.post('/vouchers', authorize('StoreOfficer'), async (req, res) => {
+router.post('/vouchers', authorize('StoreOfficer', 'AccountsOfficer'), async (req, res) => {
   const {
     inspection_id, sanction_ref, vendor_info, gross_amount,
     stock_folio_no, account_head, sd_retained, other_deductions, chk_de_verified

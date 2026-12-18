@@ -210,11 +210,11 @@ class DOCInquiryLetter {
     });
 
     // Reference & Date row
-    let deptName = data.dept_name || data.department || 'Library';
+    let deptName = data.dept_name || data.department || '';
     deptName = deptName.replace(/ Department$/i, '').replace(/ Dept$/i, '').replace(/ Engineering$/i, '');
-    const finYear = data.fin_year || '2021-22';
+    const finYear = data.fin_year || '2026-27';
     const inqNo = data.inquiry_no || data.ref_suffix || '';
-    const dateStr = data.letter_date ? fmtDate(data.letter_date) : (data.date_str || '   /   /2021');
+    const dateStr = data.letter_date ? fmtDate(data.letter_date) : (data.date_str || fmtDate());
 
     const refDateTable = new Table({
       width: { size: 10000, type: WidthType.DXA },
@@ -637,8 +637,8 @@ class DOCComparativeStatement {
     if (!Array.isArray(vendors) || vendors.length === 0) {
       vendors = [
         {
-          name: data.vendor1_name || 'AKSH Services',
-          address: data.vendor1_address || '1-Anand Bhavan, Abadnagar Bopal, A\'bad',
+          name: data.vendor1_name || 'Firm - 1',
+          address: data.vendor1_address || '',
           rate: data.vendor1_rate || '',
           tax: data.vendor1_tax || '',
           other: data.vendor1_other || '',
@@ -646,8 +646,8 @@ class DOCComparativeStatement {
           tc: data.vendor1_tc || ''
         },
         {
-          name: data.vendor2_name || 'FAST Services',
-          address: data.vendor2_address || 'I-2, GF-Kumkum Residency B/h Satyam Hospital, Chandkheda A\'bad',
+          name: data.vendor2_name || 'Firm - 2',
+          address: data.vendor2_address || '',
           rate: data.vendor2_rate || '',
           tax: data.vendor2_tax || '',
           other: data.vendor2_other || '',
@@ -655,8 +655,8 @@ class DOCComparativeStatement {
           tc: data.vendor2_tc || ''
         },
         {
-          name: data.vendor3_name || 'KARAN Enterprise',
-          address: data.vendor3_address || 'C-10 Appts, Central jail road, Subhashbridge, A\'bad',
+          name: data.vendor3_name || 'Firm - 3',
+          address: data.vendor3_address || '',
           rate: data.vendor3_rate || '',
           tax: data.vendor3_tax || '',
           other: data.vendor3_other || '',
@@ -683,9 +683,9 @@ class DOCComparativeStatement {
     }
 
     const statementFor = data.statement_for || data.subject || data.item_name || '.............................................';
-    const inqNo = data.inquiry_no || data.ref_no || data.ref_suffix || 'LDCE/store/CAMC-Canon/2019-20/337';
-    const inqDate = data.inquiry_date ? fmtDate(data.inquiry_date) : (data.letter_date ? fmtDate(data.letter_date) : (data.date_str || '31/01/2020'));
-    const lastDate = data.last_date ? fmtDate(data.last_date) : (data.last_date_str || '12/06/2020');
+    const inqNo = data.inquiry_no || data.ref_no || data.ref_suffix || '..................';
+    const inqDate = data.inquiry_date ? fmtDate(data.inquiry_date) : (data.letter_date ? fmtDate(data.letter_date) : (data.date_str || '...........'));
+    const lastDate = data.last_date ? fmtDate(data.last_date) : (data.last_date_str || '...........');
     const openingDate = data.opening_date ? fmtDate(data.opening_date) : (data.opening_date_str || '');
 
     // Header 1: L. D. College of Engineering, Ahmedabad-380015.
@@ -1336,12 +1336,12 @@ class DOCPurchaseOrderNonGeM {
       children: []
     });
 
-    let deptName = data.dept_name || data.department || (isWorkOrder ? 'Chemical' : '');
+    let deptName = data.dept_name || data.department || '';
     deptName = deptName.replace(/ Department$/i, '').replace(/ Dept$/i, '').replace(/ Engineering$/i, '');
-    const finYear = data.fin_year || '2021-22';
-    const yearOnly = finYear.split('-')[0] || '2021';
+    const finYear = data.fin_year || '2026-27';
+    const yearOnly = finYear.split('-')[0] || String(new Date().getFullYear());
     const refNo = data.order_no || data.po_no || data.ref_no || '';
-    const dateStr = data.order_date ? fmtDate(data.order_date) : (data.letter_date ? fmtDate(data.letter_date) : (data.date_str || `   /   /${yearOnly}`));
+    const dateStr = data.order_date ? fmtDate(data.order_date) : (data.letter_date ? fmtDate(data.letter_date) : (data.date_str || fmtDate()));
 
     let refDateTable;
     if (isWorkOrder) {
@@ -1360,7 +1360,7 @@ class DOCPurchaseOrderNonGeM {
                     spacing: { before: 60, after: 60 },
                     children: [
                       new TextRun({ text: 'No. LDCE/', font: 'Times New Roman', size: 22 }),
-                      new TextRun({ text: `${deptName || 'Chemical'}`, color: 'C0392B', font: 'Times New Roman', size: 22 }),
+                      new TextRun({ text: `${deptName || 'Dept'}`, color: 'C0392B', font: 'Times New Roman', size: 22 }),
                       new TextRun({ text: `/repairing/${yearOnly}/${refNo ? refNo : ''}`, font: 'Times New Roman', size: 22 })
                     ]
                   })
@@ -2005,23 +2005,54 @@ class DOCPurchaseOrderNonGeM {
 }
 
 class DOCRepairableEquipment {
-  /** DOC-44: Repairable Equipment Register */
+  /** DOC-44: Repairable Equipment Register matching Repairing of equipments Format.xlsx (10 Official Columns) */
   static async generate(data = {}) {
     const repairs = data.repairs || [];
+    const totalEstCost = repairs.reduce((s, r) => s + Number(r.est_repair_cost || 0), 0);
     const children = [
-      ...ldceHeader('REPAIRABLE EQUIPMENT REGISTER', `Department: ${data.dept_name || 'All Departments'}`),
-      labelValue('Date', fmtDate()),
-      labelValue('Financial Year', data.fin_year || '2026-27'),
-      ...spacer(1),
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        spacing: { after: 60 },
+        children: [new TextRun({ text: 'L. D. College of Engineering , Ahmedabad', bold: true, font: 'Times New Roman', size: 26 })]
+      }),
+      new Paragraph({
+        spacing: { after: 60 },
+        children: [new TextRun({ text: `Name of Department: ${data.dept_name || 'All Departments'}`, bold: true, font: 'Times New Roman', size: 22 })]
+      }),
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        spacing: { after: 140 },
+        children: [new TextRun({ text: 'List of Non working repairable equipment and instruments', bold: true, font: 'Times New Roman', size: 22 })]
+      }),
       simpleTable([
-        ['Sr.', 'Dept', 'Equipment Name', 'Purchase Date', 'Original Cost', 'Date Non-Working', 'Est. Repair Cost', 'Market Value', 'Status'],
+        [
+          'Sr. No.',
+          'Name of Equipment/Instruments',
+          'Purchase Date',
+          'Cost of Purchase (Rs.)',
+          'Date Since Non working',
+          'Weather Previously repaired? Yes/No',
+          'If previously repaired then date of repair',
+          'Amount of last repair',
+          'Prevailing Market value',
+          'Approximate cost of repairing'
+        ],
         ...repairs.map((r, i) => [
-          String(i + 1), r.dept_name || '', r.equipment_name || '',
-          fmtDate(r.purchase_date), inr(r.original_cost),
-          fmtDate(r.breakdown_date), inr(r.est_repair_cost), inr(r.market_value),
-          r.status || 'Submitted for Approval'
-        ])
-      ], [5, 9, 18, 10, 10, 10, 12, 12, 14]),
+          String(r.sr_no || (i + 1)),
+          `${r.equipment_name || ''}${r.dept_name ? ' (' + r.dept_name + ')' : ''}`,
+          fmtDate(r.purchase_date),
+          inr(r.original_cost),
+          fmtDate(r.breakdown_date),
+          r.prev_repaired ? 'Yes' : 'No',
+          r.prev_repaired && r.last_repair_date ? fmtDate(r.last_repair_date) : '-',
+          r.prev_repaired && r.last_repair_amount ? inr(r.last_repair_amount) : '-',
+          inr(r.market_value),
+          inr(r.est_repair_cost)
+        ]),
+        [
+          'Total Cost', '', '', '', '', '', '', '', '', inr(totalEstCost)
+        ]
+      ], [6, 16, 9, 10, 9, 9, 10, 9, 11, 11]),
       ...spacer(2),
       signatureBlock([{ label: 'Dept In-charge' }, { label: 'HOD' }, { label: 'Store Officer' }])
     ];
@@ -2432,22 +2463,22 @@ class DOCPassForPaymentRepair {
       // -------------------------------------------------------------
       // 1. PASS FOR PAYMENT: NON-GeM PURCHASE
       // -------------------------------------------------------------
-      const billNo = data.bill_no || '16707';
-      const billDate = data.bill_date ? fmtDate(data.bill_date) : (data.bill_date_str || '10/02/2021');
-      const itemDesc = data.item_desc || data.item_name_qty || (data.item_name ? `${data.item_name}, Qty: ${data.qty || '1'}` : 'Senitizer, Qty: 19 Bottles (500 ml each)');
-      const partyName = data.party_name || data.vendor_name || 'Chandkheda Medical Store, Ahmedabad';
-      const poNo = data.po_no || data.order_no || 'LDCE/Store/Covid-19/sanitizer';
-      const poDate = data.po_date ? fmtDate(data.po_date) : (data.order_date ? fmtDate(data.order_date) : '09/02/2021');
-      let deptName = data.dept_name || data.department || 'Store';
+      const billNo = data.bill_no || '.................';
+      const billDate = data.bill_date ? fmtDate(data.bill_date) : (data.bill_date_str || '.................');
+      const itemDesc = data.item_desc || data.item_name_qty || (data.item_name ? `${data.item_name}${data.qty ? ', Qty: ' + data.qty : ''}` : '.................................................');
+      const partyName = data.party_name || data.vendor_name || data.supplier_name || '.................................................';
+      const poNo = data.po_no || data.order_no || '.................................................';
+      const poDate = data.po_date ? fmtDate(data.po_date) : (data.order_date ? fmtDate(data.order_date) : '.................');
+      let deptName = data.dept_name || data.department || '.................';
       deptName = deptName.replace(/ Department$/i, '').replace(/ Dept$/i, '');
       const regName = data.register_name || 'General purchase';
       const regPage = data.page_no || data.reg_page || '.......';
       const regSr = data.sr_no || data.reg_sr || '.......';
       const paymentType = data.payment_type || 'Full'; // Full / Part
-      const budgetHead = data.budget_head || 'Gymkhana';
+      const budgetHead = data.budget_head || '.................';
       const deduction = data.deduction || data.deductions || 'NIL';
-      const amount = data.amount || data.net_amount || data.gross_amount || '3750';
-      const amountWords = data.amount_words || numToEnglishWords(amount);
+      const amount = data.amount || data.net_amount || data.gross_amount || '0';
+      const amountWords = data.amount_words || (Number(amount) > 0 ? numToEnglishWords(amount) : '.................................................');
 
       const gpRegNo = data.gp_reg_no || '.................';
       const gpPageNo = data.gp_page_no || '............';

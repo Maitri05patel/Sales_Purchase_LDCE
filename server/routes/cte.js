@@ -38,7 +38,7 @@ router.get('/demands', async (req, res) => {
 });
 
 // Create CTE demand (Statement 1 to 5)
-router.post('/demands', authorize('HOD', 'DeptRep', 'StoreOfficer'), async (req, res) => {
+router.post('/demands', authorize('HOD', 'DeptRep', 'StoreOfficer', 'Principal'), async (req, res) => {
   const {
     fin_year, category, dept_id, item_name, qty, unit_rate,
     gem_available, gem_id, grant_head, against_condemn, norm_qty,

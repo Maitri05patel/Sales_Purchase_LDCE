@@ -43,32 +43,77 @@ async function fetchIndent(id) {
   return res.rows[0];
 }
 
+async function fetchExpertCommitteeMembers() {
+  const res = await db.query(
+    `SELECT u.name, u.designation, d.name as dept_name
+     FROM users u
+     LEFT JOIN departments d ON u.dept_id = d.id
+     WHERE u.role = 'ExpertMember' AND u.is_active = TRUE
+     ORDER BY u.id ASC`
+  );
+  return res.rows;
+}
+
 async function fetchSpecsWithConsignees(indent_id) {
+  const expertMembers = await fetchExpertCommitteeMembers();
   const specRes = await db.query(`
-    SELECT s.*, i.indent_no, i.fund_type, d.name as dept_name
+    SELECT s.*, i.indent_no, i.fund_type, i.quantity, i.unit_cost, i.total_cost, i.item_description, d.name as dept_name
     FROM specifications s
     JOIN indents i ON s.indent_id = i.id
     JOIN departments d ON i.dept_id = d.id
     WHERE s.indent_id = $1`, [indent_id]);
   const spec = specRes.rows[0];
-  if (!spec) return null;
-  const conRes = await db.query(`
-    SELECT ca.*, d.name as dept_name FROM consignee_allocations ca
-    JOIN departments d ON ca.dept_id = d.id
-    WHERE ca.spec_id = $1`, [spec.id]);
-  spec.consignees = conRes.rows;
-  return spec;
+  if (spec) {
+    const conRes = await db.query(`
+      SELECT ca.*, d.name as dept_name FROM consignee_allocations ca
+      JOIN departments d ON ca.dept_id = d.id
+      WHERE ca.spec_id = $1`, [spec.id]);
+    spec.consignees = conRes.rows;
+    spec.spec_notes = spec.notes || '';
+    spec.expertMembers = expertMembers;
+    return spec;
+  }
+
+  // Fallback to indent details when specifications row has not been saved yet
+  const indent = await fetchIndent(indent_id);
+  if (!indent) return null;
+  return {
+    indent_id: indent.id,
+    indent_no: indent.indent_no,
+    fund_type: indent.fund_type,
+    dept_name: indent.dept_name,
+    item_name: indent.item_name,
+    quantity: indent.quantity,
+    unit_cost: indent.unit_cost,
+    total_cost: indent.total_cost,
+    detailed_specs: indent.item_description || '',
+    notes: indent.spec_file_name ? `Attached Specification Report: ${indent.spec_file_name}` : '',
+    spec_notes: indent.spec_file_name ? `Attached Specification Report: ${indent.spec_file_name}` : '',
+    consignees: [{ dept_name: indent.dept_name, quantity: indent.quantity }],
+    expertMembers
+  };
 }
 
 async function fetchATC(indent_id) {
-  const indent = await fetchIndent(indent_id);
+  const [indent, expertMembers] = await Promise.all([fetchIndent(indent_id), fetchExpertCommitteeMembers()]);
   const res = await db.query('SELECT * FROM atc_terms WHERE indent_id = $1', [indent_id]);
-  return { ...res.rows[0], item_name: indent?.item_name, indent_no: indent?.indent_no };
+  const row = res.rows[0] || {};
+  const estEmd = indent?.total_cost ? (parseFloat(indent.total_cost) * 0.03).toFixed(2) : 0;
+  const bidRes = await db.query('SELECT bid_no FROM bids WHERE indent_id = $1 ORDER BY id DESC LIMIT 1', [indent_id]).catch(() => ({ rows: [] }));
+  return {
+    ...row,
+    item_name: indent?.item_name || '',
+    indent_no: indent?.indent_no || '',
+    bid_no: bidRes.rows[0]?.bid_no || '',
+    dept_name: indent?.dept_name || '',
+    emd_amount: row.emd_amount ?? estEmd,
+    expertMembers
+  };
 }
 
 async function fetchNoteSheet(indent_id) {
   const res = await db.query(`
-    SELECT n.*, d.name as dept_name FROM note_sheets n
+    SELECT n.*, d.name as dept_name, d.code as dept_code FROM note_sheets n
     JOIN departments d ON n.dept_id = d.id
     WHERE n.indent_id = $1 ORDER BY n.id DESC LIMIT 1`, [indent_id]);
   return res.rows[0];
@@ -78,10 +123,11 @@ async function fetchFinancialInstrument(id) {
   const res = await db.query('SELECT * FROM financial_instruments WHERE id = $1', [id]);
   const fi = res.rows[0];
   if (!fi) return null;
-  // Try to get item name from bid
   const bidRes = await db.query(`
-    SELECT b.*, i.item_name FROM bids b
-    WHERE b.bid_no = $1`, [fi.bid_order_no]);
+    SELECT b.*, i.item_name
+    FROM bids b
+    LEFT JOIN indents i ON b.indent_id = i.id
+    WHERE b.bid_no = $1`, [fi.bid_order_no]).catch(() => ({ rows: [] }));
   fi.item_name = fi.item_service_name || bidRes.rows[0]?.item_name || '';
   return fi;
 }
@@ -150,53 +196,72 @@ async function fetchMeeting(meeting_id) {
   return meeting;
 }
 
+function mergeNonEmpty(base = {}, extra = {}) {
+  const merged = { ...(base || {}) };
+  for (const [k, v] of Object.entries(extra || {})) {
+    if (v !== '' && v !== null && v !== undefined) {
+      merged[k] = v;
+    }
+  }
+  return merged;
+}
+
 async function fetchOrder(order_id) {
   const res = await db.query(`
-    SELECT po.*, i.item_name, d.name as dept_name
+    SELECT po.*, i.item_name, i.quantity, i.quantity as indent_qty, i.unit_cost as unit_price, i.total_cost,
+           d.name as dept_name, b.bid_no as gem_bid_no, b.bid_publish_date as gem_bid_date, m.meeting_ref
     FROM purchase_orders po
     LEFT JOIN indents i ON po.indent_id = i.id
     LEFT JOIN departments d ON i.dept_id = d.id
+    LEFT JOIN committee_meetings m ON po.meeting_id = m.id
+    LEFT JOIN bids b ON m.bid_id = b.id
     WHERE po.id = $1`, [order_id]);
   return res.rows[0];
 }
 
 async function fetchInspection(id) {
   if (!id || id === '0' || id === 'undefined' || id === 'null') return null;
+  const baseSelect = `
+    SELECT ins.*, po.order_no, po.order_date, po.total_value,
+           po.supplier_name, po.supplier_address,
+           i.item_name, i.quantity, i.quantity as indent_qty, i.unit_cost as unit_price, d.name as dept_name,
+           b.bid_no as gem_bid_no, b.bid_publish_date as gem_bid_date
+  `;
   // Try by inspection id
   let res = await db.query(`
-    SELECT ins.*, po.order_no, po.order_date, po.quantity, po.unit_price, po.total_value,
-           po.supplier_name, po.supplier_address,
-           i.item_name, d.name as dept_name
+    ${baseSelect}
     FROM inspections ins
     JOIN purchase_orders po ON ins.order_id = po.id
     LEFT JOIN indents i ON po.indent_id = i.id
     LEFT JOIN departments d ON i.dept_id = d.id
+    LEFT JOIN committee_meetings m ON po.meeting_id = m.id
+    LEFT JOIN bids b ON m.bid_id = b.id
     WHERE ins.id = $1`, [id]).catch(() => ({ rows: [] }));
   if (res.rows.length > 0) return res.rows[0];
 
   // Try by order_id
   res = await db.query(`
-    SELECT ins.*, po.order_no, po.order_date, po.quantity, po.unit_price, po.total_value,
-           po.supplier_name, po.supplier_address,
-           i.item_name, d.name as dept_name
+    ${baseSelect}
     FROM inspections ins
     JOIN purchase_orders po ON ins.order_id = po.id
     LEFT JOIN indents i ON po.indent_id = i.id
     LEFT JOIN departments d ON i.dept_id = d.id
+    LEFT JOIN committee_meetings m ON po.meeting_id = m.id
+    LEFT JOIN bids b ON m.bid_id = b.id
     WHERE ins.order_id = $1
     ORDER BY ins.id DESC LIMIT 1`, [id]).catch(() => ({ rows: [] }));
   if (res.rows.length > 0) return res.rows[0];
 
   // Try by voucher_id
   res = await db.query(`
-    SELECT ins.*, po.order_no, po.order_date, po.quantity, po.unit_price, po.total_value,
-           po.supplier_name, po.supplier_address,
-           i.item_name, d.name as dept_name
+    ${baseSelect}
     FROM payment_vouchers v
     JOIN inspections ins ON v.inspection_id = ins.id
     JOIN purchase_orders po ON ins.order_id = po.id
     LEFT JOIN indents i ON po.indent_id = i.id
     LEFT JOIN departments d ON i.dept_id = d.id
+    LEFT JOIN committee_meetings m ON po.meeting_id = m.id
+    LEFT JOIN bids b ON m.bid_id = b.id
     WHERE v.id = $1`, [id]).catch(() => ({ rows: [] }));
   if (res.rows.length > 0) return res.rows[0];
 
@@ -207,13 +272,16 @@ async function fetchVoucher(voucher_id) {
   const res = await db.query(`
     SELECT v.*, ins.invoice_no_date, ins.receipt_date, ins.inspection_date,
            ins.serial_numbers, ins.specs_verified, ins.accessories_ok, ins.working_status,
-           po.order_no, po.supplier_name, po.total_value,
-           i.item_name, d.name as dept_name
+           po.order_no, po.order_date, po.supplier_name, po.supplier_address, po.total_value,
+           i.item_name, i.quantity, i.quantity as indent_qty, i.unit_cost as unit_price, d.name as dept_name,
+           b.bid_no as gem_bid_no, b.bid_publish_date as gem_bid_date
     FROM payment_vouchers v
     JOIN inspections ins ON v.inspection_id = ins.id
     JOIN purchase_orders po ON ins.order_id = po.id
     LEFT JOIN indents i ON po.indent_id = i.id
     LEFT JOIN departments d ON i.dept_id = d.id
+    LEFT JOIN committee_meetings m ON po.meeting_id = m.id
+    LEFT JOIN bids b ON m.bid_id = b.id
     WHERE v.id = $1`, [voucher_id]);
   return res.rows[0];
 }
@@ -313,14 +381,34 @@ class DocumentGenerator {
       }
       case 'DOC-09': {
         const comm = await fetchCommitteesForOrder('DisciplineExpert');
-        return DOCCommitteeOrders.generateExpertCommitteeOrder({ fin_year: extra.fin_year, committees: comm ? [comm] : [] });
+        let committees = comm ? [comm] : [];
+        if (committees.length === 0) {
+          const expertMembers = await fetchExpertCommitteeMembers();
+          committees = [{ committee_name: 'Discipline-wise Expert Committee', members: expertMembers }];
+        }
+        return DOCCommitteeOrders.generateExpertCommitteeOrder({ fin_year: extra.fin_year, committees });
       }
       case 'DOC-10': {
-        const comm = await fetchCommitteesForOrder(extra.committee_type || 'DLPC');
+        const commType = extra.committee_type || 'DLPC';
+        const comm = await fetchCommitteesForOrder(commType);
+        let members = comm?.members || [];
+        if (members.length === 0) {
+          const isDPC = commType.toUpperCase().includes('DPC');
+          const roles = isDPC ? ['Principal', 'DPCMember', 'StoreOfficer'] : ['Principal', 'DLPCMember', 'StoreOfficer'];
+          const fallbackRes = await db.query(
+            `SELECT u.name, u.designation, d.name as dept_name
+             FROM users u
+             LEFT JOIN departments d ON u.dept_id = d.id
+             WHERE u.role = ANY($1) AND u.is_active = TRUE
+             ORDER BY CASE u.role WHEN 'Principal' THEN 1 WHEN 'DLPCMember' THEN 2 WHEN 'DPCMember' THEN 2 WHEN 'StoreOfficer' THEN 3 ELSE 4 END, u.id ASC`,
+            [roles]
+          );
+          members = fallbackRes.rows;
+        }
         return DOCCommitteeOrders.generateSpecialCommitteeOrder({
           fin_year: extra.fin_year,
-          committee_name: comm?.committee_name,
-          members: comm?.members || []
+          committee_name: comm?.committee_name || (extra.committee_type || 'Local Purchase Committee (DLPC)'),
+          members
         });
       }
       case 'DOC-11': {
@@ -329,7 +417,8 @@ class DocumentGenerator {
 
       // ── Phase 3: Indent & Pre-Bid ───────────────────────────────────────
       case 'DOC-12': {
-        return doc12Indent.generate(id);
+        const indent = await fetchIndent(id);
+        return doc12Indent.generate(indent || id);
       }
       case 'DOC-13': {
         const indent = await fetchIndent(id);
@@ -347,13 +436,34 @@ class DocumentGenerator {
         return DOCGeMGuidelines.generate({});
       }
       case 'DOC-17': {
-        const note = await fetchNoteSheet(id);
-        if (note) return generateGujaratiNoteSheetDocx(note);
+        const note = id && id !== '0' ? await fetchNoteSheet(id) : null;
+        if (note) {
+          return generateGujaratiNoteSheetDocx(mergeNonEmpty(note, extra));
+        }
+        const indent = id && id !== '0' ? await fetchIndent(id) : null;
+        if (indent || Object.keys(extra).length > 1) {
+          const base = indent ? {
+            note_no: `NOTE/${new Date().getFullYear()}/${indent.id}`,
+            dept_name: indent.dept_name,
+            dept_code: indent.dept_code,
+            budget_head: indent.budget_head,
+            item_name: indent.item_name,
+            item_name_guj: indent.item_name,
+            qty_str: `${String(indent.quantity || 1).padStart(2, '0')} નંગ`,
+            total_amount: indent.total_cost,
+            amount_words_guj: `રૂ. ${Number(indent.total_cost || 0).toLocaleString('en-IN')} પૂરા`,
+            procurement_mode: indent.gem_details || 'GeM Bid',
+            created_at: indent.indent_date
+          } : {};
+          return generateGujaratiNoteSheetDocx(mergeNonEmpty(base, extra));
+        }
         return doc17NoteSheet.generate(id);
       }
       case 'DOC-18': {
         const note = await fetchNoteSheet(id);
-        return DOCNoteOtherItems.generate(note || {});
+        if (note) return DOCNoteOtherItems.generate(note);
+        const indent = await fetchIndent(id);
+        return DOCNoteOtherItems.generate(indent || {});
       }
       case 'DOC-19': {
         const indent = await fetchIndent(id);
@@ -429,19 +539,33 @@ class DocumentGenerator {
         const meeting = await fetchMeeting(id);
         const orderRes = await db.query('SELECT * FROM purchase_orders WHERE meeting_id = $1 LIMIT 1', [id]);
         const order = orderRes.rows[0] || {};
-        if (extra.format === 'xlsx') {
-          return DOCL1InfoSheet.generateExcel({ ...meeting, vendor_address: order.supplier_address, ...extra });
+        let fiRows = [];
+        if (meeting?.bid_no) {
+          const fiRes = await db.query('SELECT * FROM financial_instruments WHERE bid_order_no = $1 ORDER BY id ASC', [meeting.bid_no]);
+          fiRows = fiRes.rows;
         }
-        return DOCL1InfoSheet.generate({ ...meeting, vendor_address: order.supplier_address, ...extra });
+        const l1Norm = (meeting?.l1_vendor || '').toLowerCase().replace(/^m\/s\s*/i, '');
+        const l1Fi = fiRows.find(f => l1Norm && (f.vendor_name || '').toLowerCase().includes(l1Norm)) || fiRows[0];
+        const emdDetails = l1Fi
+          ? `${l1Fi.instrument_type || 'EMD'} No. ${l1Fi.dd_number || '-'}\nRs. ${Number(l1Fi.amount || 0).toLocaleString('en-IN')}/-\n${l1Fi.bank_name || ''} (${l1Fi.vendor_name || ''})`
+          : '';
+        const payload = {
+          ...meeting,
+          vendor_address: order.supplier_address,
+          emd_bidders_count: fiRows.length ? String(fiRows.length) : meeting?.emd_bidders_count,
+          emd_details: emdDetails,
+          ...extra
+        };
+        if (extra.format === 'xlsx') {
+          return DOCL1InfoSheet.generateExcel(payload);
+        }
+        return DOCL1InfoSheet.generate(payload);
       }
       // ── Phase 6: Delivery, Inspection, Payment ─────────────────────────
       case 'DOC-36': {
         const order = await fetchOrder(id);
-        const data = {
-          ...order,
-          ...extra,
-        };
-        const qty = data.qty || data.indent_qty || 1;
+        const data = mergeNonEmpty(order || {}, extra);
+        const qty = data.qty || data.indent_qty || data.quantity || 1;
         const total = data.total_value || data.total_cost || 0;
         const unit = data.unit_price || (qty > 0 ? (total / qty) : total);
         data.qty = qty;
@@ -458,7 +582,7 @@ class DocumentGenerator {
             insp = ord || {};
           }
         }
-        return DOCInspectionReport.generate({ ...(insp || {}), ...extra });
+        return DOCInspectionReport.generate(mergeNonEmpty(insp || {}, extra));
       }
       case 'DOC-38': {
         let vData = await fetchVoucher(id);
@@ -470,7 +594,7 @@ class DocumentGenerator {
             if (insp) vData = insp;
           }
         }
-        return DOCPassForPayment.generate({ ...(vData || {}), ...extra });
+        return DOCPassForPayment.generate(mergeNonEmpty(vData || {}, extra));
       }
       case 'DOC-39': {
         let vData = await fetchVoucher(id);
@@ -482,28 +606,29 @@ class DocumentGenerator {
             if (insp) vData = insp;
           }
         }
-        return DOCChecklistDE.generate({ ...(vData || {}), ...extra });
+        return DOCChecklistDE.generate(mergeNonEmpty(vData || {}, extra));
       }
       case 'DOC-40': {
         const fin_year = extra.fin_year;
-        const indRes = await db.query(`
-          SELECT i.*, d.name as dept_name FROM indents i
-          JOIN departments d ON i.dept_id = d.id
-          ORDER BY i.updated_at DESC`);
-        return DOCProcurementStatus.generate({ fin_year, indents: indRes.rows });
+        const [indRes, poRes, payRes] = await Promise.all([
+          db.query(`SELECT i.*, d.name as dept_name FROM indents i JOIN departments d ON i.dept_id = d.id ORDER BY d.name, i.updated_at DESC`),
+          db.query(`SELECT po.indent_id, po.total_value, po.order_no FROM purchase_orders po`),
+          db.query(`SELECT ins.order_id, po.indent_id, pv.net_payable as net_amount, pv.gross_amount FROM payment_vouchers pv JOIN inspections ins ON pv.inspection_id = ins.id JOIN purchase_orders po ON ins.order_id = po.id`)
+        ]);
+        return DOCProcurementStatus.generate({ fin_year, indents: indRes.rows, orders: poRes.rows, vouchers: payRes.rows });
       }
 
       // ── Phase 7: Non-GeM & Repairs ─────────────────────────────────────
       case 'DOC-41': {
-        const indent = await fetchIndent(id);
-        return DOCInquiryLetter.generate({ ...indent, ...extra });
+        const indent = id && id !== '0' ? await fetchIndent(id) : null;
+        return DOCInquiryLetter.generate(mergeNonEmpty(indent || {}, extra));
       }
       case 'DOC-42': {
         return DOCComparativeStatement.generate({ ...extra });
       }
       case 'DOC-43': {
-        const order = await fetchOrder(id);
-        return DOCPurchaseOrderNonGeM.generate(order || {});
+        const order = id && id !== '0' ? await fetchOrder(id) : null;
+        return DOCPurchaseOrderNonGeM.generate(mergeNonEmpty(order || {}, extra));
       }
       case 'DOC-44': {
         const dept_id = extra.dept_id;
@@ -515,15 +640,16 @@ class DocumentGenerator {
         return DOCRepairableEquipment.generate({ repairs: repRes.rows, dept_name: extra.dept_name, fin_year: extra.fin_year });
       }
       case 'DOC-45': {
-        const repair = await fetchRepair(id);
-        return DOCRepairApprovalNote.generate({ ...repair, ...extra });
+        const repair = id && id !== '0' ? await fetchRepair(id) : null;
+        return DOCRepairApprovalNote.generate(mergeNonEmpty(repair || {}, extra));
       }
       case 'DOC-46': {
-        const repair = await fetchRepair(id);
-        return DOCWorkOrder.generate({ ...repair, ...extra });
+        const repair = id && id !== '0' ? await fetchRepair(id) : null;
+        return DOCWorkOrder.generate(mergeNonEmpty(repair || {}, extra));
       }
       case 'DOC-47': {
-        return DOCPassForPaymentRepair.generate({ ...extra });
+        const repair = id && id !== '0' ? await fetchRepair(id) : null;
+        return DOCPassForPaymentRepair.generate(mergeNonEmpty(repair || {}, extra));
       }
 
       default:

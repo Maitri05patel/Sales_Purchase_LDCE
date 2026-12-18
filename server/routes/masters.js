@@ -17,7 +17,8 @@ router.get('/departments', async (req, res) => {
 router.get('/users', async (req, res) => {
   try {
     const result = await db.query(`
-      SELECT u.*, d.name as dept_name, d.code as dept_code 
+      SELECT u.id, u.dept_id, u.name, u.email, u.designation, u.role, u.phone, u.is_active, u.last_login, u.created_at, u.updated_at,
+             d.name as dept_name, d.code as dept_code 
       FROM users u
       LEFT JOIN departments d ON u.dept_id = d.id
       WHERE u.is_active = TRUE 
@@ -40,7 +41,7 @@ router.get('/committees', async (req, res) => {
 });
 
 // Create department
-router.post('/departments', authorize('StoreOfficer', 'Principal'), async (req, res) => {
+router.post('/departments', authorize('StoreOfficer', 'Principal', 'HOD'), async (req, res) => {
   const { code, name } = req.body;
   if (!code || !name) {
     return res.status(400).json({ success: false, error: 'Code and Name are required' });

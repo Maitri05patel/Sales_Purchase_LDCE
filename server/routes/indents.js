@@ -82,13 +82,20 @@ router.get('/', async (req, res) => {
 });
 
 // Create new Purchase Indent (FORM-03) with ACID Transaction + optional file upload + Date Validation
-router.post('/', uploadSpecMiddleware, async (req, res) => {
+router.post('/', authorize('HOD', 'DeptRep', 'StoreOfficer', 'ExpertMember', 'Principal'), uploadSpecMiddleware, async (req, res) => {
   const {
     fund_type, budget_head, dept_id, indenter_user_id,
     item_name, item_description, quantity, unit_cost, gem_details, indent_date
   } = req.body;
 
+  const cleanupUploadedFile = () => {
+    if (req.file?.path && fs.existsSync(req.file.path)) {
+      try { fs.unlinkSync(req.file.path); } catch (_) {}
+    }
+  };
+
   if (!fund_type || !budget_head || !dept_id || !item_name || !quantity || !unit_cost) {
+    cleanupUploadedFile();
     return res.status(400).json({ success: false, error: 'Missing mandatory fields' });
   }
 
@@ -96,6 +103,7 @@ router.post('/', uploadSpecMiddleware, async (req, res) => {
   const todayStr = new Date().toISOString().split('T')[0];
   const chosenDate = indent_date ? indent_date.substring(0, 10) : todayStr;
   if (chosenDate < todayStr) {
+    cleanupUploadedFile();
     return res.status(400).json({ success: false, error: 'Indent date cannot be set in the past. Please select today or a future date.' });
   }
 
@@ -117,7 +125,7 @@ router.post('/', uploadSpecMiddleware, async (req, res) => {
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'Initiated', $13, $14, $15, $16, $17)
         RETURNING *`,
         [
-          indent_no, fund_type, budget_head, dept_id, indenter_user_id || null, chosenDate,
+          indent_no, fund_type, budget_head, dept_id, indenter_user_id || req.user?.id || null, chosenDate,
           item_name, item_description, quantity, unit_cost, total_cost, gem_details || '',
           specFilePath, specFileName, specFileSize, specFileMime, specFileUploadedAt
         ]
@@ -127,6 +135,7 @@ router.post('/', uploadSpecMiddleware, async (req, res) => {
 
     res.json({ success: true, data: result });
   } catch (err) {
+    cleanupUploadedFile();
     res.status(500).json({ success: false, error: err.message });
   }
 });
@@ -246,14 +255,14 @@ router.post('/:id/atc', authorize('ExpertMember', 'StoreOfficer', 'HOD'), async 
 });
 
 // Create/Update Gujarati Note Sheet (FORM-06)
-router.post('/:id/note-sheet', authorize('StoreOfficer', 'HOD', 'DeptRep'), async (req, res) => {
+router.post('/:id/note-sheet', authorize('StoreOfficer', 'HOD', 'DeptRep', 'Principal'), async (req, res) => {
   const indentId = req.params.id;
   const {
     dept_id, scheme_year, item_name_guj, qty_str, total_amount,
     amount_words_guj, procurement_mode, budget_head, chk_a_verified, chk_c_verified, content_guj
   } = req.body;
 
-  const note_no = `NOTE/${new Date().getFullYear()}/${indentId}`;
+  const note_no = `NOTE/${new Date().getFullYear()}/${indentId}/${Date.now().toString().slice(-4)}`;
 
   try {
     const result = await db.executeTransaction(async (client) => {
@@ -279,7 +288,7 @@ router.post('/:id/note-sheet', authorize('StoreOfficer', 'HOD', 'DeptRep'), asyn
 });
 
 // Export Editable Gujarati Note Sheet as Microsoft Word (.docx) Document!
-router.get('/:id/docx-note', authorize('StoreOfficer', 'Principal', 'HOD'), async (req, res) => {
+router.get('/:id/docx-note', authorize('StoreOfficer', 'Principal', 'HOD', 'DeptRep'), async (req, res) => {
   const indentId = req.params.id;
   try {
     const noteRes = await db.query(
@@ -306,7 +315,7 @@ router.get('/:id/docx-note', authorize('StoreOfficer', 'Principal', 'HOD'), asyn
 });
 
 // Upload Specification Report for an existing indent
-router.post('/:id/spec-file', uploadSpecMiddleware, async (req, res) => {
+router.post('/:id/spec-file', authorize('HOD', 'DeptRep', 'StoreOfficer', 'ExpertMember', 'Principal'), uploadSpecMiddleware, async (req, res) => {
   const indentId = req.params.id;
   if (!req.file) {
     return res.status(400).json({ success: false, error: 'No specification file provided for upload.' });
@@ -396,7 +405,7 @@ router.get('/:id/spec-file/download', async (req, res) => {
 });
 
 // Delete Specification Report
-router.delete('/:id/spec-file', async (req, res) => {
+router.delete('/:id/spec-file', authorize('HOD', 'DeptRep', 'StoreOfficer', 'ExpertMember', 'Principal'), async (req, res) => {
   const indentId = req.params.id;
   try {
     const indRes = await db.query('SELECT spec_file_path FROM indents WHERE id = $1', [indentId]);

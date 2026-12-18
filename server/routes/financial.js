@@ -181,6 +181,18 @@ router.post('/instruments', authorize('StoreOfficer', 'AccountsOfficer', 'Princi
     });
   }
 
+  // Official EMD / e-PBG Number Validation: dd/bank name/yr/no (e.g. DD/SBI/2026/00123)
+  const cleanDdNo = (dd_number || '').trim();
+  const EMD_NO_REGEX = /^dd\/[^/]+\/\d{2,4}(?:-\d{2})?\/[^/\s]+$/i;
+  const EPBG_NO_REGEX = /^(?:dd|pbg|epbg)\/[^/]+\/\d{2,4}(?:-\d{2})?\/[^/\s]+$/i;
+  const isEmdType = (instrument_type || 'EMD').toUpperCase().includes('EMD');
+  if (isEmdType ? !EMD_NO_REGEX.test(cleanDdNo) : !EPBG_NO_REGEX.test(cleanDdNo)) {
+    return res.status(400).json({
+      success: false,
+      error: 'Invalid EMD / D.D. Number format. Must follow: dd/bank name/yr/no (e.g. DD/SBI/2026/00123).'
+    });
+  }
+
   // Date Validation
   const todayStr = new Date().toISOString().split('T')[0];
   if (dd_date && dd_date.substring(0, 10) > todayStr) {

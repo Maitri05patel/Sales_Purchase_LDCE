@@ -1453,22 +1453,22 @@ class DOCDirectPurchaseNote {
       try { agenda = JSON.parse(agenda); } catch (_) {}
     }
 
-    let deptName = data.dept_name || agenda.dept_name || 'મિકેનિકલ એન્જી.';
+    let deptName = data.dept_name || agenda.dept_name || '';
     if (deptName.toLowerCase().endsWith('department')) {
       deptName = deptName.replace(/department/i, '').trim();
     }
 
     const meetingDate = agenda.agenda_date || (data.meeting_date ? fmtDate(data.meeting_date) : fmtDate(new Date()));
-    const finYear = data.fin_year || agenda.fin_year || '૨૦૨૩-૨૪';
-    const itemName = agenda.item_name || data.item_name || 'સાધન';
-    const qty = agenda.qty || data.indent_qty || data.quantity || '01';
+    const finYear = data.fin_year || agenda.fin_year || '૨૦૨૬-૨૭';
+    const itemName = agenda.item_name || data.item_name || '';
+    const qty = agenda.qty || data.indent_qty || data.quantity || '';
     
-    let l1Vendor = agenda.l1_vendor || data.l1_vendor || 'L1 Vendor';
+    let l1Vendor = agenda.l1_vendor || data.l1_vendor || '';
     const rawL1 = agenda.l1_amount || data.l1_amount || 0;
-    const l1Amount = rawL1 ? `${parseFloat(rawL1).toLocaleString('en-IN')}` : '૨૩,૩૫૦';
+    const l1Amount = rawL1 ? `${parseFloat(rawL1).toLocaleString('en-IN')}` : '';
     
     const rawEst = agenda.est_cost || data.est_cost || 0;
-    const estCost = rawEst ? `${parseFloat(rawEst).toLocaleString('en-IN')}` : '૪૫,૦૦૦';
+    const estCost = rawEst ? `${parseFloat(rawEst).toLocaleString('en-IN')}` : '';
 
     // Top Right Block
     const metaParas = [
@@ -1653,14 +1653,14 @@ class DOCGeMDLPCAgenda {
     const meetingRef = agenda.gem_meeting_ref || agenda.agenda_ref || data.meeting_ref || '____';
     const meetingDate = agenda.gem_meeting_date || agenda.agenda_date || (data.meeting_date ? fmtDate(data.meeting_date) : '_____');
 
-    let deptName = agenda.gem_dept_name || data.dept_name || agenda.dept_name || 'ઇન્ફોર્મેશન ટેકનોલોજી';
+    let deptName = agenda.gem_dept_name || data.dept_name || agenda.dept_name || '';
     if (deptName.toLowerCase().endsWith('department')) {
       deptName = deptName.replace(/department/i, '').trim();
     }
 
-    const itemName = agenda.gem_item_name || agenda.item_name || data.item_name || 'સાધન સામગ્રી';
-    const qty = agenda.gem_qty || agenda.qty || data.indent_qty || data.quantity || '01';
-    const estCost = agenda.gem_est_cost || agenda.est_cost || (data.est_cost ? parseFloat(data.est_cost).toLocaleString('en-IN') : 'xx,xx,xxx');
+    const itemName = agenda.gem_item_name || agenda.item_name || data.item_name || '';
+    const qty = agenda.gem_qty || agenda.qty || data.indent_qty || data.quantity || '';
+    const estCost = agenda.gem_est_cost || agenda.est_cost || (data.est_cost ? parseFloat(data.est_cost).toLocaleString('en-IN') : '');
     const adminApproval = agenda.gem_admin_approval || agenda.admin_approval || '૧) સીટીઈ / નબા ૨૦૨૬ - ૨૭ / ટીઈડી - ૫ / Non-IT Infra./ છ ( આ )\n૨) સીટીઈ / નબા ૨૦૨૬ - ૨૭ / ટીઈડી - ૧૧ / Non-IT Infra./ છ ( આ ) તા.૨૦/૦૫/૨૦૨૬\n3) તા.........................ની નોંધ ઉપર આચાર્યશ્રીની મંજુરી મળેલ છે.';
     const grantAvailability = agenda.gem_grant_avail || agenda.grant_avail || 'ગ્રાન્ટ ઉપલબ્ધ છે.';
     

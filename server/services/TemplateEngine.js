@@ -38,15 +38,10 @@ class TemplateEngine {
       errorLogging: 'json'
     });
 
-    // Provide mocked data as requested in plan, or merge with incoming query params
+    // Merge dynamic data without injecting unrelated hardcoded demo items
     const templateData = {
-      vendor_name: "Demo Vendor Pvt Ltd",
-      item_name: "Demo Item Equipment",
-      total_cost: "5,00,000",
-      indent_no: "IND/2026/001",
       date: new Date().toLocaleDateString('en-GB'),
-      department: "Computer Engineering",
-      ...data // Override with any specific data passed in
+      ...data
     };
 
     // Render the document

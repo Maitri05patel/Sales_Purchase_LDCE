@@ -31,19 +31,13 @@ class DOCReceiptNote {
       supplierLines.push(...addrLines);
     }
     if (supplierLines.length === 0) {
-      supplierLines = [
-        'M/s Earth Syscom Private Limited',
-        '201-208, Palak Prime,',
-        'Opp. Hotel Double Tree by Hilton,',
-        'ISCON-Ambali Road,',
-        'Ahmedabad-380058, Gujarat'
-      ];
+      supplierLines = ['-'];
     }
 
-    const orderNoStr = `${data.order_no || 'DTE/0214/08/2025'}${data.order_date ? `, dt.${fmtDate(data.order_date)}` : ', dt.26/08/2025'}`;
-    const qtyStr = data.qty ? String(data.qty).padStart(2, '0') : (data.indent_qty ? String(data.indent_qty).padStart(2, '0') : '02');
-    const unitCostStr = data.unit_price ? `${inr(data.unit_price)}/-` : '14,180/-';
-    const totalCostStr = data.total_price ? `${inr(data.total_price)}/-` : (data.total_value ? `${inr(data.total_value)}/-` : '28,360/-');
+    const orderNoStr = `${data.order_no || '-'}${data.order_date ? `, dt.${fmtDate(data.order_date)}` : ''}`;
+    const qtyStr = data.qty ? String(data.qty).padStart(2, '0') : (data.indent_qty ? String(data.indent_qty).padStart(2, '0') : (data.quantity ? String(data.quantity).padStart(2, '0') : '-'));
+    const unitCostStr = data.unit_price ? `${inr(data.unit_price)}/-` : '-';
+    const totalCostStr = data.total_price ? `${inr(data.total_price)}/-` : (data.total_value ? `${inr(data.total_value)}/-` : (data.total_cost ? `${inr(data.total_cost)}/-` : '-'));
 
     function tableRow2Col(label, valContent, isHeader = false) {
       const leftChildren = typeof label === 'string'
@@ -102,8 +96,8 @@ class DOCReceiptNote {
       rows: [
         tableRow2Col('Details of the supplier', supplierLines),
         tableRow2Col('DTE purchase order No.', orderNoStr),
-        tableRow2Col('Name of Hardware', data.item_name || 'A4 size duplex Scanner'),
-        tableRow2Col('Make Model No.', data.make_model || 'Canon DR-C230'),
+        tableRow2Col('Name of Hardware', data.item_name || '-'),
+        tableRow2Col('Make Model No.', data.make_model || '-'),
         tableRow2Col('Capex cost Per unit in Rs.', unitCostStr),
         tableRow2Col('Total Price Rs.', totalCostStr),
         tableRow2Col('Total Qty allocated to the institute as per PO:', qtyStr),
@@ -228,19 +222,13 @@ class DOCInspectionReport {
       supplierLines.push(...addrLines);
     }
     if (supplierLines.length === 0) {
-      supplierLines = [
-        'M/s Earth Syscom Private Limited',
-        '201-208, Palak Prime,',
-        'Opp. Hotel Double Tree by Hilton,',
-        'ISCON-Ambali Road,',
-        'Ahmedabad-380058, Gujarat'
-      ];
+      supplierLines = ['-'];
     }
 
-    const orderNoStr = `${data.order_no || 'DTE/0215/08/2025'}${data.order_date ? `, dt.${fmtDate(data.order_date)}` : ', dt.26/08/2025'}`;
-    const orderQtyInst = data.order_qty_institute || (data.quantity ? `${String(data.quantity).padStart(2, '0')} Nos.` : (data.indent_qty ? `${String(data.indent_qty).padStart(2, '0')} Nos.` : '02 Nos.'));
-    const allocQtyDept = data.allocated_qty_dept || (data.qty_dept ? `Allocated Qty. to Dept. ${String(data.qty_dept).padStart(2, '0')} No.` : 'Allocated Qty. to Dept. 01 No.');
-    const totalCostStr = data.total_order_amount ? `${inr(data.total_order_amount)}/-` : (data.total_value ? `${inr(data.total_value)}/-` : (data.total_price ? `${inr(data.total_price)}/-` : '28,360/-'));
+    const orderNoStr = `${data.order_no || '-'}${data.order_date ? `, dt.${fmtDate(data.order_date)}` : ''}`;
+    const orderQtyInst = data.order_qty_institute || (data.quantity ? `${String(data.quantity).padStart(2, '0')} Nos.` : (data.indent_qty ? `${String(data.indent_qty).padStart(2, '0')} Nos.` : '-'));
+    const allocQtyDept = data.allocated_qty_dept || (data.qty_dept ? `Allocated Qty. to Dept. ${String(data.qty_dept).padStart(2, '0')} No.` : (orderQtyInst !== '-' ? `Allocated Qty. to Dept. ${orderQtyInst}` : '-'));
+    const totalCostStr = data.total_order_amount ? `${inr(data.total_order_amount)}/-` : (data.total_value ? `${inr(data.total_value)}/-` : (data.total_price ? `${inr(data.total_price)}/-` : '-'));
 
     function row2Col(labelContent, valContent, minHeight = null) {
       const leftChildren = typeof labelContent === 'string'
@@ -284,8 +272,8 @@ class DOCInspectionReport {
       columnWidths: [3060, 2407, 4523],
       rows: [
         row2Col('Name of Item', [
-          data.item_name || 'A4 size Duplex Scanner',
-          `(${data.make_model || 'Canon -DR-C230'})`
+          data.item_name || '-',
+          ...(data.make_model ? [`(${data.make_model})`] : [])
         ]),
         row2Col('Consignee Department', data.consignee_dept || data.dept_name || ''),
         row2Col('Name of Party', supplierLines),
@@ -646,8 +634,8 @@ class DOCPassForPayment {
       });
     }
 
-    const qtyStr = data.ordered_qty || (data.quantity ? `${data.quantity} No(s).` : (data.indent_qty ? `${data.indent_qty} No(s).` : '02 No(s).'));
-    const orderCostStr = data.contract_amount ? `${inr(data.contract_amount)}/-` : (data.total_value ? `${inr(data.total_value)}/-` : (data.total_price ? `${inr(data.total_price)}/-` : '28,360/-'));
+    const qtyStr = data.ordered_qty || (data.quantity ? `${data.quantity} No(s).` : (data.indent_qty ? `${data.indent_qty} No(s).` : '-'));
+    const orderCostStr = data.contract_amount ? `${inr(data.contract_amount)}/-` : (data.total_value ? `${inr(data.total_value)}/-` : (data.total_price ? `${inr(data.total_price)}/-` : '-'));
     const invCostStr = data.invoice_amount ? `${inr(data.invoice_amount)}/-` : orderCostStr;
     const netCostStr = data.net_payment ? `${inr(data.net_payment)}/-` : (data.net_payable ? `${inr(data.net_payable)}/-` : invCostStr);
 
@@ -656,9 +644,9 @@ class DOCPassForPayment {
       columnWidths: [3300, 300, 3800, 2500],
       rows: [
         // 1. Name of Item
-        row1Val('Name of Item', data.item_name || 'A4 size Duplex Scanner (Canon -DR-C230)'),
+        row1Val('Name of Item', data.item_name || '-'),
         // 2. Buyer & user Dept.
-        row1Val('Buyer & user Dept.', data.dept_name || 'Central Computer Center'),
+        row1Val('Buyer & user Dept.', data.dept_name || '-'),
         // 3. Admin. Approval Mode & Date
         row1Val('Admin. Approval Mode & Date', data.admin_approval_note || 'તા ..................... ની નોંધ ઉપર આચાર્યશ્રીની મંજૂરી મળેલ છે.'),
         // 4. Admin. Approval Authority
@@ -666,9 +654,9 @@ class DOCPassForPayment {
         // 5. Ordered Qty
         row1Val('Ordered Qty', qtyStr),
         // 6. GeM e-bid No. & Date
-        row2Val('GeM e-bid No. & Date', data.gem_bid_no || 'GEM/2026/B/1234567', data.gem_bid_date ? fmtDate(data.gem_bid_date) : 'dt. 12/08/2026'),
+        row2Val('GeM e-bid No. & Date', data.gem_bid_no || '-', data.gem_bid_date ? fmtDate(data.gem_bid_date) : ''),
         // 7. GeM Contract No.& Date
-        row2Val('GeM Contract No.& Date', data.gem_contract_no || data.order_no || 'GEMC-5116877-987654321', data.gem_contract_date || data.order_date ? fmtDate(data.gem_contract_date || data.order_date) : 'dt. 26/08/2026'),
+        row2Val('GeM Contract No.& Date', data.gem_contract_no || data.order_no || '-', data.gem_contract_date || data.order_date ? fmtDate(data.gem_contract_date || data.order_date) : ''),
         // 8. GeM Contract Amount (Rs.)
         row1Val('GeM Contract Amount (Rs.)', orderCostStr),
 
@@ -699,7 +687,7 @@ class DOCPassForPayment {
               width: { size: 4100, type: WidthType.DXA },
               borders,
               margins: cellPad,
-              children: [p([txt(data.seller_name || data.supplier_name || 'M/s Earth Syscom Private Limited', false, 19)])]
+              children: [p([txt(data.seller_name || data.supplier_name || '-', false, 19)])]
             })
           ]
         }),
@@ -1118,39 +1106,92 @@ class DOCChecklistDE {
 }
 
 class DOCProcurementStatus {
-  /** DOC-40: Procurement Progress Status Report */
+  /** DOC-40: Procurement Progress Status & Expenditure Summary Report (matches LDCE-NI-Procurement Status format) */
   static async generate(data = {}) {
     const indents = data.indents || [];
+    const orders = data.orders || [];
+    const vouchers = data.vouchers || [];
+    const finYear = data.fin_year || '2026-27';
+
+    // Aggregate per department matching Equip-NI / All Summary columns
+    const orderByIndent = {};
+    orders.forEach(o => {
+      if (o.indent_id) orderByIndent[o.indent_id] = (orderByIndent[o.indent_id] || 0) + parseFloat(o.total_value || 0);
+    });
+    const billByIndent = {};
+    vouchers.forEach(v => {
+      if (v.indent_id) billByIndent[v.indent_id] = (billByIndent[v.indent_id] || 0) + parseFloat(v.net_amount || v.gross_amount || 0);
+    });
+
+    const deptMap = {};
+    indents.forEach(ind => {
+      const dept = ind.dept_name || 'Other';
+      if (!deptMap[dept]) {
+        deptMap[dept] = { dept, demand: 0, committed: 0, process: 0, dlpc: 0, dpc: 0, orderPlaced: 0, billAmount: 0 };
+      }
+      const amt = parseFloat(ind.total_cost || 0);
+      deptMap[dept].demand += amt;
+      if (['Admin_Approved', 'Bid_Published', 'Scrutinized', 'Sanctioned', 'Completed'].includes(ind.status)) {
+        deptMap[dept].committed += amt;
+      }
+      if (['Initiated', 'Specs_Defined', 'Admin_Approved', 'Bid_Published'].includes(ind.status)) {
+        deptMap[dept].process += amt;
+      }
+      if (ind.status === 'Scrutinized') {
+        if (amt <= 500000) deptMap[dept].dlpc += amt;
+        else deptMap[dept].dpc += amt;
+      }
+      const poAmt = orderByIndent[ind.id] || (['Sanctioned', 'Completed'].includes(ind.status) ? amt : 0);
+      deptMap[dept].orderPlaced += poAmt;
+      deptMap[dept].billAmount += (billByIndent[ind.id] || 0);
+    });
+    const deptRows = Object.values(deptMap).sort((a, b) => a.dept.localeCompare(b.dept));
+    const sumField = (k) => deptRows.reduce((s, r) => s + r[k], 0);
+
     const children = [
-      ...ldceHeader('PROCUREMENT PROGRESS STATUS REPORT', `As on: ${fmtDate()} | Financial Year: ${data.fin_year || '2026-27'}`),
+      ...ldceHeader(`LDCE – PROCUREMENT EXPENDITURE & STATUS SUMMARY (${finYear})`, `As on: ${fmtDate()} | Government Engineering College, Ahmedabad`),
       ...spacer(1),
-      sectionHeading('Overall Summary'),
+      sectionHeading('Department-wise Financial Summary (in Rs.)'),
+      simpleTable([
+        ['Dept.', 'Total Demand', 'Committed Budget', 'In Process', 'Under DLPC', 'Under DPC', 'Order Placed', 'Bill Amount'],
+        ...deptRows.map(r => [
+          r.dept, inr(r.demand), inr(r.committed), inr(r.process),
+          inr(r.dlpc), inr(r.dpc), inr(r.orderPlaced), inr(r.billAmount)
+        ]),
+        [
+          'Total', inr(sumField('demand')), inr(sumField('committed')), inr(sumField('process')),
+          inr(sumField('dlpc')), inr(sumField('dpc')), inr(sumField('orderPlaced')), inr(sumField('billAmount'))
+        ]
+      ], [20, 12, 12, 11, 11, 11, 12, 11]),
+      ...spacer(1),
+      sectionHeading('Stage-wise Indent Summary'),
       simpleTable([
         ['Status', 'Count'],
         ['Initiated', String(indents.filter(i => i.status === 'Initiated').length)],
         ['Specs Defined', String(indents.filter(i => i.status === 'Specs_Defined').length)],
         ['Admin Approved', String(indents.filter(i => i.status === 'Admin_Approved').length)],
         ['Bid Published', String(indents.filter(i => i.status === 'Bid_Published').length)],
+        ['Scrutinized', String(indents.filter(i => i.status === 'Scrutinized').length)],
         ['Sanctioned', String(indents.filter(i => i.status === 'Sanctioned').length)],
         ['Completed', String(indents.filter(i => i.status === 'Completed').length)],
         ['Total', String(indents.length)],
       ], [70, 30]),
       ...spacer(1),
-      sectionHeading('Department-wise Procurement Status'),
+      sectionHeading('Indent-wise Procurement Register'),
       simpleTable([
         ['Sr.', 'Indent No', 'Department', 'Item', 'Amount', 'Fund', 'Status'],
         ...indents.map((ind, i) => [
           String(i + 1), ind.indent_no || '', ind.dept_name || '',
-          (ind.item_name || '').substring(0, 30),
+          (ind.item_name || '').substring(0, 35),
           inr(ind.total_cost), ind.fund_type || '', ind.status || ''
         ])
-      ], [5, 14, 14, 20, 12, 10, 25]),
+      ], [5, 14, 15, 23, 12, 11, 20]),
       ...spacer(2),
       new Paragraph({ children: [new TextRun({ text: 'Total Estimated Value of All Active Procurements: ' + inr(indents.reduce((s, i) => s + parseFloat(i.total_cost || 0), 0)), bold: true, font: 'Times New Roman', size: 22 })] }),
       ...spacer(1),
-      signatureBlock([{ label: 'Store Officer' }, { label: 'Head S&P' }])
+      signatureBlock([{ label: 'Store Officer' }, { label: 'Head S&P' }, { label: 'Principal' }])
     ];
-    const doc = new Document({ sections: [{ properties: {}, children }] });
+    const doc = new Document({ sections: [{ properties: { page: { size: { orientation: 'landscape' } } }, children }] });
     return await Packer.toBuffer(doc);
   }
 }

@@ -330,6 +330,13 @@ CREATE TABLE IF NOT EXISTS repair_requests (
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Migration safety for users and repair_requests on existing installations
+ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash VARCHAR(255) NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login TIMESTAMP WITH TIME ZONE;
+ALTER TABLE repair_requests ADD COLUMN IF NOT EXISTS sr_no VARCHAR(20);
+ALTER TABLE repair_requests ADD COLUMN IF NOT EXISTS last_repair_date DATE;
+ALTER TABLE repair_requests ADD COLUMN IF NOT EXISTS last_repair_amount NUMERIC(14,2);
+
 -- INDEXES FOR FAST PERFORMANCE & HIGH DATA CAPACITY
 CREATE INDEX IF NOT EXISTS idx_users_dept ON users(dept_id);
 CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
