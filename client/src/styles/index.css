@@ -1542,3 +1542,39 @@ textarea.form-control {
   }
 }
 
+/* ============================================================
+   PRINT STYLES — Official Note Sheet Print (Clean A4 Output)
+   ============================================================ */
+@media print {
+  body, .app-shell, .main-content, .content-body {
+    background: #ffffff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    display: block !important;
+  }
+  .sidebar, .top-header, .access-banner, #noteForm, .card-header, .no-print {
+    display: none !important;
+  }
+  .note-sheet-grid {
+    display: block !important;
+  }
+  .note-sheet-canvas {
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0.5in !important;
+    margin: 0 !important;
+    width: 100% !important;
+    color: #000000 !important;
+    font-size: 12pt !important;
+  }
+  .note-content-editable {
+    border: none !important;
+    background: transparent !important;
+    padding: 0 !important;
+    margin: 0.5rem 0 1.5rem 0 !important;
+    color: #000000 !important;
+    text-align: justify !important;
+  }
+}
+
+

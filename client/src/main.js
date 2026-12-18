@@ -30,6 +30,15 @@ function makeSearchable(selectId) {
   dropdown.style.cssText = 'position:absolute;z-index:9999;background:var(--bg-primary,#fff);border:1px solid var(--border-color,#e2e8f0);border-radius:6px;max-height:220px;overflow-y:auto;width:100%;box-shadow:0 4px 16px rgba(0,0,0,0.12);display:none;top:calc(100% + 2px);left:0;';
 
   const opts = Array.from(sel.options).map(o => ({ value: o.value, text: o.text }));
+  let selectedText = '';
+
+  function selectOption(o) {
+    sel.value = o.value;
+    selectedText = o.value ? o.text : '';
+    input.value = selectedText;
+    dropdown.style.display = 'none';
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+  }
 
   function renderOpts(filter) {
     const q = (filter || '').toLowerCase().trim();
@@ -48,14 +57,15 @@ function makeSearchable(selectId) {
         item.textContent = o.text;
         item.dataset.value = o.value;
         item.style.cssText = 'padding:0.45rem 0.75rem;cursor:pointer;font-size:0.86rem;transition:background 0.1s;';
+        if (String(o.value) === String(sel.value)) {
+          item.style.fontWeight = '600';
+          item.style.background = 'var(--primary-50,#EEF2FF)';
+        }
         item.addEventListener('mouseover', () => { item.style.background = 'var(--primary-50,#EEF2FF)'; });
-        item.addEventListener('mouseout', () => { item.style.background = ''; });
+        item.addEventListener('mouseout', () => { item.style.background = String(o.value) === String(sel.value) ? 'var(--primary-50,#EEF2FF)' : ''; });
         item.addEventListener('mousedown', (ev) => {
           ev.preventDefault();
-          sel.value = o.value;
-          sel.dispatchEvent(new Event('change', { bubbles: true }));
-          input.value = o.text;
-          dropdown.style.display = 'none';
+          selectOption(o);
         });
         dropdown.appendChild(item);
       });
@@ -64,11 +74,42 @@ function makeSearchable(selectId) {
   }
 
   input.addEventListener('input', () => renderOpts(input.value));
-  input.addEventListener('focus', () => renderOpts(input.value));
-  input.addEventListener('blur', () => setTimeout(() => { dropdown.style.display = 'none'; }, 180));
+  input.addEventListener('focus', () => {
+    // Show full list when focusing current selection so switching items takes one click
+    const isShowingSelected = selectedText && input.value === selectedText;
+    renderOpts(isShowingSelected ? '' : input.value);
+    if (isShowingSelected) input.select();
+  });
+  input.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape') {
+      dropdown.style.display = 'none';
+      input.value = selectedText;
+    } else if (ev.key === 'Enter') {
+      const q = input.value.toLowerCase().trim();
+      const firstMatch = opts.find(o => o.value && (!q || o.text.toLowerCase().includes(q) || o.value.toLowerCase().includes(q)));
+      if (firstMatch && dropdown.style.display === 'block') {
+        ev.preventDefault();
+        selectOption(firstMatch);
+      }
+    }
+  });
+  input.addEventListener('blur', () => setTimeout(() => {
+    dropdown.style.display = 'none';
+    if (selectedText && input.value !== selectedText) input.value = selectedText;
+  }, 180));
+  sel.addEventListener('change', () => {
+    const curOpt = opts.find(o => String(o.value) === String(sel.value));
+    if (curOpt) {
+      selectedText = curOpt.value ? curOpt.text : '';
+      input.value = selectedText;
+    }
+  });
 
   const initOpt = opts.find(o => o.value === sel.value);
-  if (initOpt && initOpt.value) input.value = initOpt.text;
+  if (initOpt && initOpt.value) {
+    selectedText = initOpt.text;
+    input.value = initOpt.text;
+  }
 
   wrapper.insertBefore(input, sel);
   wrapper.appendChild(dropdown);
@@ -76,6 +117,9 @@ function makeSearchable(selectId) {
 
 // GeM Bid Number regex (official format: GEM/YYYY/B/XXXXXXX)
 const GEM_BID_REGEX = /^GEM\/\d{4}\/[A-Z]\/\d{6,8}$/;
+// Official EMD / D.D. Number regex (dd/bank name/yr/no e.g. DD/SBI/2026/00123)
+const EMD_NO_REGEX = /^dd\/[^/]+\/\d{2,4}(?:-\d{2})?\/[^/\s]+$/i;
+const EPBG_NO_REGEX = /^(?:dd|pbg|epbg)\/[^/]+\/\d{2,4}(?:-\d{2})?\/[^/\s]+$/i;
 
 let activeRepairsTab = 'register';
 let activePassForPaymentType = 'non_gem';
@@ -733,7 +777,7 @@ async function router() {
     } else if (route === 'notes') {
       const indents = await api.getIndents();
       appEl.innerHTML = renderAppShell(renderNotesView(indents.data), 'notes');
-      bindNotesEvents();
+      bindNotesEvents(indents.data);
     } else if (route === 'financial') {
       const [itemsRes, deptsRes] = await Promise.all([
         api.getFinancialInstruments().catch(() => ({ data: [] })),
@@ -1625,9 +1669,9 @@ function renderIndentsView(depts, indents) {
                 <td>
                   ${i.spec_file_name
                     ? `<div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;">
-                         <a href="/api/indents/${i.id}/spec-file/view" target="_blank" class="btn btn-sm btn-outline" title="View ${i.spec_file_name}">👁 View</a>
-                         <a href="/api/indents/${i.id}/spec-file/download" class="btn btn-sm btn-secondary" title="Download ${i.spec_file_name}">⬇ Download</a>
-                         <button class="btn btn-sm btn-danger" onclick="deleteIndentSpec(${i.id})" title="Delete">🗑</button>
+                         <button type="button" class="btn btn-sm btn-outline" onclick="viewIndentSpec(${i.id})" title="View ${i.spec_file_name}">👁 View</button>
+                         <button type="button" class="btn btn-sm btn-secondary" onclick="downloadIndentSpec(${i.id})" title="Download ${i.spec_file_name}">⬇ Download</button>
+                         <button type="button" class="btn btn-sm btn-danger" onclick="deleteIndentSpec(${i.id})" title="Delete">🗑</button>
                        </div>
                        <small style="display:block;font-size:0.72rem;color:var(--text-secondary);margin-top:3px;overflow:hidden;text-overflow:ellipsis;max-width:160px;white-space:nowrap;" title="${i.spec_file_name}">${i.spec_file_name}</small>`
                     : `<label class="btn btn-sm btn-outline" style="cursor:pointer;white-space:nowrap;">
@@ -1637,7 +1681,7 @@ function renderIndentsView(depts, indents) {
                 </td>
                 <td>
                   <div style="display:flex;gap:5px;flex-wrap:wrap;">
-                    <button class="btn btn-primary btn-sm" title="Purchase Indent (Govt. Fund)" onclick="handleDownloadDoc('DOC-12', '${i.id}')">Purchase Indent</button>
+                    <button class="btn btn-primary btn-sm" title="Purchase Indent (${i.fund_type || 'Govt Fund'})" onclick="handleDownloadDoc('${i.fund_type === 'Non-Govt Fund' ? 'DOC-13' : 'DOC-12'}', '${i.id}')">Purchase Indent</button>
                     <button class="btn btn-secondary btn-sm" title="Technical Specification Sheet" onclick="handleDownloadDoc('DOC-14', '${i.id}')">Specs Sheet</button>
                     <button class="btn btn-secondary btn-sm" title="Terms & Conditions (ATC)" onclick="handleDownloadDoc('DOC-15', '${i.id}')">Terms &amp; ATC</button>
                     <button class="btn btn-warning btn-sm" title="Gujarati Note Sheet" onclick="handleDownloadDoc('DOC-17', '${i.id}')">Gujarati Note</button>
@@ -1724,6 +1768,22 @@ window.uploadIndentSpec = async (indentId, fileInput) => {
   }
 };
 
+window.viewIndentSpec = async (indentId) => {
+  try {
+    await api.viewIndentSpecFile(indentId);
+  } catch (err) {
+    alert('View error: ' + err.message);
+  }
+};
+
+window.downloadIndentSpec = async (indentId) => {
+  try {
+    await api.downloadIndentSpecFile(indentId);
+  } catch (err) {
+    alert('Download error: ' + err.message);
+  }
+};
+
 window.deleteIndentSpec = async (indentId) => {
   if (!confirm('Delete the uploaded specification report? This cannot be undone.')) return;
   try {
@@ -1737,47 +1797,81 @@ window.deleteIndentSpec = async (indentId) => {
 // ----------------------------------------------------
 // 5. GUJARATI NOTE SHEETS VIEW (FORM-06)
 // ----------------------------------------------------
+function buildOfficialNoteBody(ind, schemeYear, itemGuj, qtyStr, totalAmt, wordsGuj, procMode) {
+  const deptName = ind?.dept_name || '...................';
+  const budgetHead = ind?.budget_head || ind?.fund_type || 'ટીઇડી-૫ / ટીઇડી-૧૧';
+  const amtNum = Number(totalAmt || ind?.total_cost || 0);
+  const amtFormatted = amtNum > 0 ? amtNum.toLocaleString('en-IN') + '/-' : '...............';
+  const itemText = (itemGuj || ind?.item_name || '...................').trim();
+  const qtyText = (qtyStr || (ind?.quantity ? `${String(ind.quantity).padStart(2, '0')} નંગ` : '.... નંગ')).trim();
+  const wordsText = (wordsGuj || (amtNum > 0 ? numToGujaratiWords(amtNum) : '.................................')).trim();
+  const modeText = (procMode || ind?.gem_details || 'GeM Bid').trim();
+  return `અત્રેની સંસ્થાની ${deptName} વિદ્યાશાખા માટે ${schemeYear || 'વિકાસલક્ષી યોજના - ૨૦૨૬-૨૭'} હેઠળ ખરીદવાના થતાં સાધનોની યાદી પૈકી આઈટમ ${itemText} (${qtyText}) ની જરૂરિયાત છે. જેની કુલ અંદાજીત કિંમત તમામ પ્રકારના ટેક્ષ તેમજ લાગુ પડતા ચાર્જીસ સાથે રૂ. ${amtFormatted} (અંકે ${wordsText}) થાય છે. સદર સાધન U.G Courses / P.G Courses માટે જરૂરી હોવાથી આ સાથે સામેલ ડ્રાફ્ટબીડ / વિગત અનુસાર GeM Portal ઉપર ${modeText} બાબતે રજુ કરેલ છે. આ અંગેનો ખર્ચ ${budgetHead} હેઠળ કરવાનો રહેશે.`;
+}
+
 function renderNotesView(indents) {
-  const formHtml = canCreate('notes') ? `
+  const firstInd = indents[0] || null;
+  const initDept = firstInd?.dept_name || '';
+  const initItem = firstInd?.item_name || '';
+  const initQty = firstInd?.quantity ? `${String(firstInd.quantity).padStart(2, '0')} નંગ` : '';
+  const initAmt = firstInd?.total_cost ? parseFloat(firstInd.total_cost).toFixed(2) : '';
+  const initWords = firstInd?.total_cost ? numToGujaratiWords(firstInd.total_cost) : '';
+  const initScheme = 'વિકાસલક્ષી યોજના - ૨૦૨૬-૨૭';
+  const initProcMode = firstInd?.gem_details && ['GeM Custom Bid', 'GeM Direct Purchase', 'GeM BOQ Bid'].includes(firstInd.gem_details)
+    ? firstInd.gem_details : 'GeM Custom Bid';
+  const initDate = firstInd?.indent_date
+    ? new Date(firstInd.indent_date).toLocaleDateString('en-GB')
+    : new Date().toLocaleDateString('en-GB');
+  const initBody = firstInd
+    ? buildOfficialNoteBody(firstInd, initScheme, initItem, initQty, initAmt, initWords, initProcMode)
+    : 'કૃપા કરીને ઉપરની યાદીમાંથી Purchase Indent પસંદ કરો.';
+
+  const formHtml = (canCreate('notes') || canApprove('notes')) ? `
     <div class="card">
-      <div class="card-header">
+      <div class="card-header no-print">
         <h3 class="card-title">Gujarati Administrative Note Sheet Generator & Live Canvas</h3>
       </div>
-      <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 1.5rem;">
-        <div>
+      <div class="note-sheet-grid" style="display:grid; grid-template-columns: 1fr 1fr; gap: 1.5rem;">
+        <div class="no-print">
           <form id="noteForm" class="form-grid">
             <div class="form-group full-width">
               <label class="form-label">Select Associated Purchase Indent</label>
               <select id="noteIndentId" class="form-control">
-                ${indents.map(i => `<option value="${i.id}">${i.indent_no} - ${i.item_name} (₹${parseFloat(i.total_cost).toLocaleString('en-IN')})</option>`).join('')}
+                ${indents.length === 0
+                  ? '<option value="">No Purchase Indents Found</option>'
+                  : indents.map(i => `<option value="${i.id}">${i.indent_no} - ${i.item_name} (${i.dept_code || i.dept_name || ''}) - ₹${parseFloat(i.total_cost || 0).toLocaleString('en-IN')}</option>`).join('')}
               </select>
+            </div>
+            <div class="form-group full-width">
+              <label class="form-label">વિભાગ / વિદ્યાશાખા (Auto-filled from Indent)</label>
+              <input type="text" id="noteDeptName" class="form-control" value="${initDept}" readonly style="background:var(--bg-secondary); cursor:not-allowed;" />
             </div>
             <div class="form-group">
               <label class="form-label">યોજના / સ્કીમ</label>
-              <input type="text" id="noteScheme" class="form-control gujarati-text" value="વિકાસલક્ષી યોજના - ૨૦૨૬-૨૭" required />
+              <input type="text" id="noteScheme" class="form-control gujarati-text" value="${initScheme}" required />
             </div>
             <div class="form-group">
-              <label class="form-label">સાધન / આઇટમ નુ નામ (ગુજરાતી)</label>
-              <input type="text" id="noteItemGuj" class="form-control gujarati-text" value="હાઇ એન્ડ કમ્પ્યુટર સિસ્ટમ" required />
+              <label class="form-label">સાધન / આઇટમ નુ નામ (ગુજરાતી / English)</label>
+              <input type="text" id="noteItemGuj" class="form-control gujarati-text" value="${initItem}" placeholder="Item / Equipment Name" required />
             </div>
             <div class="form-group">
               <label class="form-label">જથ્થો</label>
-              <input type="text" id="noteQtyStr" class="form-control gujarati-text" value="૦૫ નંગ" required />
+              <input type="text" id="noteQtyStr" class="form-control gujarati-text" value="${initQty}" placeholder="e.g. 04 નંગ" required />
             </div>
             <div class="form-group">
               <label class="form-label">અંદાજિત રકમ (₹)</label>
-              <input type="number" id="noteAmount" class="form-control" value="750000.00" required />
+              <input type="number" id="noteAmount" class="form-control" step="0.01" value="${initAmt}" placeholder="0.00" required />
             </div>
             <div class="form-group full-width">
               <label class="form-label">રકમ અક્ષરે (ગુજરાતી)</label>
-              <input type="text" id="noteWordsGuj" class="form-control gujarati-text" value="રૂપિયા સાત લાખ પચાસ હજાર પૂરા" required />
+              <input type="text" id="noteWordsGuj" class="form-control gujarati-text" value="${initWords}" placeholder="રકમ અક્ષરે..." required />
             </div>
             <div class="form-group full-width">
               <label class="form-label">ખરીદી ની પદ્ધતિ</label>
               <select id="noteProcMode" class="form-control">
-                <option value="GeM Custom Bid">GeM Custom Bid</option>
-                <option value="GeM Direct Purchase">GeM Direct Purchase</option>
-                <option value="GeM BOQ Bid">GeM BOQ Bid</option>
+                <option value="GeM Custom Bid" ${initProcMode === 'GeM Custom Bid' ? 'selected' : ''}>GeM Custom Bid</option>
+                <option value="GeM Direct Purchase" ${initProcMode === 'GeM Direct Purchase' ? 'selected' : ''}>GeM Direct Purchase</option>
+                <option value="GeM BOQ Bid" ${initProcMode === 'GeM BOQ Bid' ? 'selected' : ''}>GeM BOQ Bid</option>
               </select>
             </div>
             <div class="form-group full-width">
@@ -1790,40 +1884,36 @@ function renderNotesView(indents) {
         </div>
 
         <div>
-          <div class="card-header">
-            <h4 style="color:var(--accent-gold)">Live Editable Canvas (Gujarati)</h4>
+          <div class="card-header no-print">
+            <h4 style="color:var(--accent-gold)">Live Editable Canvas (Official Format)</h4>
             <div style="display:flex; gap:0.5rem;">
-              <button id="downloadDocxBtn" class="btn btn-warning" style="padding:0.4rem 0.75rem; font-size:0.8rem;">
+              <button type="button" id="downloadDocxBtn" class="btn btn-warning" style="padding:0.4rem 0.75rem; font-size:0.8rem;">
                 <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2-2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                 Export .docx
               </button>
-              <button onclick="window.print()" class="btn btn-secondary" style="padding:0.4rem 0.75rem; font-size:0.8rem;">
+              <button type="button" onclick="window.print()" class="btn btn-secondary" style="padding:0.4rem 0.75rem; font-size:0.8rem;">
                 <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
                 Print
               </button>
             </div>
           </div>
           <div class="note-sheet-canvas">
-            <h2>એલ. ડી. એન્જિનિયરિંગ કોલેજ, અમદાવાદ</h2>
-            <h3>સ્ટોર અને ખરીદ શાખા - કાર્યાલય નોંધ</h3>
-            <table class="note-meta-table">
-              <tr>
-                <td><b>વિભાગ:</b> કોમ્પ્યુટર એન્જિનિયરિંગ</td>
-                <td><b>તારીખ:</b> ${new Date().toLocaleDateString('en-GB')}</td>
-              </tr>
-              <tr>
-                <td><b>ગ્રાન્ટ હેડ:</b> State Grant (TED-5)</td>
-                <td><b>નોંધ નંબર:</b> LDCE/NOTE/2026/001</td>
-              </tr>
-            </table>
-            <p><b>વિષય:</b> સાધન સામગ્રી ખરીદવા અંગે મંજૂરી મેળવવાની કાર્યાલય નોંધ.</p>
-            <div id="editableContentArea" class="note-content-editable" contenteditable="true">
-              ઉપરોક્ત વિષય અન્વયે જણાવવાનું કે કોમ્પ્યુટર એન્જિનિયરિંગ વિભાગ માટે હાઇ એન્ડ કમ્પ્યુટર સિસ્ટમ (૦૫ નંગ) ખરીદવા જરૂરી છે. આ માટે નો અંદાજિત ખર્ચ રૂ. ૭,૫૦,૦૦૦.૦૦ (રૂપિયા સાત લાખ પચાસ હજાર પૂરા) થાય છે. સદર ખરીદી GeM (Government e-Marketplace) પોર્ટલ મારફતે હાથ ધરવા મંજૂરી અર્થે રજૂ કરેલ છે.
+            <div style="margin-left:52%; text-align:left; line-height:1.5; margin-bottom:1.25rem; font-family:'Shruti', sans-serif;">
+              <div><strong id="noteCanvasDeptHeader">${initDept || '<વિદ્યાશાખાનું નામ>'}</strong>:</div>
+              <div>એલ.ડી કોલેજ ઓફ એન્જી., અમદાવાદ</div>
+              <div>તા. <span id="noteCanvasDate">${initDate}</span></div>
             </div>
-            <div style="margin-top:2rem; display:flex; justify-content:space-between;">
-              <span>વિભાગીય પ્રતિનિધિ (સહી)</span>
-              <span>વિભાગીય વડા (HOD)</span>
-              <span>આચાર્યશ્રી (મંજૂર/નામંજૂર)</span>
+            <div style="margin-bottom:1rem; font-size:0.92rem; line-height:1.5; padding-left:5.5rem; text-indent:-5.5rem;">
+              <span>વંચાણે લીધા:</span> Gujarat State Procurement Policy-2024, Industry &amp; Mines Department Resolution No.<br/>
+              SPO-102021-188460-CH, DT.14/03/2024
+            </div>
+            <div style="font-weight:700; margin-bottom:0.4rem;">સાદર રજુ:</div>
+            <div id="editableContentArea" class="note-content-editable" contenteditable="true" style="text-align:justify; font-weight:700;">${initBody}</div>
+            <div style="margin-top:2.5rem; font-family:'Verdana', sans-serif; font-size:0.92rem; line-height:3.2;">
+              <div>Head of the department,</div>
+              <div>Store Officer</div>
+              <div>Head, Store &amp; Purchase</div>
+              <div style="margin-top:0.5rem;">Principal</div>
             </div>
           </div>
         </div>
@@ -1837,20 +1927,94 @@ function renderNotesView(indents) {
   `;
 }
 
-function bindNotesEvents() {
+function bindNotesEvents(indents = []) {
   makeSearchable('noteIndentId');
+  const indentSelect = document.getElementById('noteIndentId');
+  let manualCanvasEdit = false;
+
+  const refreshNoteCanvasBody = () => {
+    if (manualCanvasEdit) return;
+    const ind = indents.find(i => String(i.id) === String(indentSelect?.value));
+    if (!ind) return;
+    const scheme = document.getElementById('noteScheme')?.value || '';
+    const item = document.getElementById('noteItemGuj')?.value || '';
+    const qty = document.getElementById('noteQtyStr')?.value || '';
+    const amt = document.getElementById('noteAmount')?.value || '';
+    const words = document.getElementById('noteWordsGuj')?.value || '';
+    const procMode = document.getElementById('noteProcMode')?.value || 'GeM Bid';
+    const bodyEl = document.getElementById('editableContentArea');
+    if (bodyEl) bodyEl.textContent = buildOfficialNoteBody(ind, scheme, item, qty, amt, words, procMode);
+  };
+
+  function syncNoteFromIndent(indentId) {
+    const ind = indents.find(i => String(i.id) === String(indentId));
+    if (!ind) return;
+    manualCanvasEdit = false;
+
+    const deptEl = document.getElementById('noteDeptName');
+    const itemEl = document.getElementById('noteItemGuj');
+    const qtyEl = document.getElementById('noteQtyStr');
+    const amtEl = document.getElementById('noteAmount');
+    const wordsEl = document.getElementById('noteWordsGuj');
+    const modeEl = document.getElementById('noteProcMode');
+    const hdrDeptEl = document.getElementById('noteCanvasDeptHeader');
+    const hdrDateEl = document.getElementById('noteCanvasDate');
+
+    if (deptEl) deptEl.value = ind.dept_name || '';
+    if (itemEl) itemEl.value = ind.item_name || '';
+    if (qtyEl) qtyEl.value = ind.quantity ? `${String(ind.quantity).padStart(2, '0')} નંગ` : '';
+    if (amtEl) amtEl.value = ind.total_cost ? parseFloat(ind.total_cost).toFixed(2) : '';
+    if (wordsEl) wordsEl.value = ind.total_cost ? numToGujaratiWords(ind.total_cost) : '';
+    if (modeEl) {
+      if (ind.gem_details && ['GeM Custom Bid', 'GeM Direct Purchase', 'GeM BOQ Bid'].includes(ind.gem_details)) {
+        modeEl.value = ind.gem_details;
+      } else {
+        modeEl.value = Number(ind.total_cost || 0) <= 25000 ? 'GeM Direct Purchase' : 'GeM Custom Bid';
+      }
+    }
+    if (hdrDeptEl) hdrDeptEl.textContent = ind.dept_name || '<વિદ્યાશાખાનું નામ>';
+    if (hdrDateEl) {
+      hdrDateEl.textContent = ind.indent_date
+        ? new Date(ind.indent_date).toLocaleDateString('en-GB')
+        : new Date().toLocaleDateString('en-GB');
+    }
+
+    refreshNoteCanvasBody();
+  }
+
+  if (indentSelect?.value) syncNoteFromIndent(indentSelect.value);
+  indentSelect?.addEventListener('change', (e) => syncNoteFromIndent(e.target.value));
+
+  document.getElementById('noteAmount')?.addEventListener('input', (e) => {
+    const wordsEl = document.getElementById('noteWordsGuj');
+    if (wordsEl) wordsEl.value = e.target.value ? numToGujaratiWords(e.target.value) : '';
+    refreshNoteCanvasBody();
+  });
+
+  ['noteScheme', 'noteItemGuj', 'noteQtyStr', 'noteWordsGuj', 'noteProcMode'].forEach(id => {
+    const el = document.getElementById(id);
+    el?.addEventListener('input', () => { manualCanvasEdit = false; refreshNoteCanvasBody(); });
+    el?.addEventListener('change', () => { manualCanvasEdit = false; refreshNoteCanvasBody(); });
+  });
+
+  document.getElementById('editableContentArea')?.addEventListener('input', () => {
+    manualCanvasEdit = true;
+  });
+
   document.getElementById('noteForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const indentId = document.getElementById('noteIndentId').value;
+    if (!indentId) return alert('Please select a Purchase Indent.');
+    const selectedIndent = indents.find(i => String(i.id) === String(indentId));
     const payload = {
-      dept_id: 4,
+      dept_id: selectedIndent?.dept_id,
       scheme_year: document.getElementById('noteScheme').value,
       item_name_guj: document.getElementById('noteItemGuj').value,
       qty_str: document.getElementById('noteQtyStr').value,
       total_amount: document.getElementById('noteAmount').value,
       amount_words_guj: document.getElementById('noteWordsGuj').value,
       procurement_mode: document.getElementById('noteProcMode').value,
-      budget_head: 'State Grant (TED-5)',
+      budget_head: selectedIndent?.budget_head || selectedIndent?.fund_type || '',
       content_guj: document.getElementById('editableContentArea').innerText
     };
     try {
@@ -1862,9 +2026,26 @@ function bindNotesEvents() {
     }
   });
 
-  document.getElementById('downloadDocxBtn')?.addEventListener('click', () => {
-    const indentId = document.getElementById('noteIndentId').value;
-    handleDownloadDoc('DOC-17', indentId);
+  document.getElementById('downloadDocxBtn')?.addEventListener('click', async () => {
+    const indentId = document.getElementById('noteIndentId')?.value;
+    if (!indentId) return alert('Please select a Purchase Indent first.');
+    const selectedIndent = indents.find(i => String(i.id) === String(indentId));
+    try {
+      await api.downloadDocumentPost('DOC-17', {
+        entityId: indentId,
+        dept_name: selectedIndent?.dept_name || document.getElementById('noteDeptName')?.value || '',
+        scheme_year: document.getElementById('noteScheme')?.value || '',
+        item_name_guj: document.getElementById('noteItemGuj')?.value || '',
+        qty_str: document.getElementById('noteQtyStr')?.value || '',
+        total_amount: document.getElementById('noteAmount')?.value || '',
+        amount_words_guj: document.getElementById('noteWordsGuj')?.value || '',
+        procurement_mode: document.getElementById('noteProcMode')?.value || '',
+        budget_head: selectedIndent?.budget_head || selectedIndent?.fund_type || '',
+        content_guj: document.getElementById('editableContentArea')?.innerText || ''
+      });
+    } catch (err) {
+      alert('Error exporting Note Sheet: ' + err.message);
+    }
   });
 }
 
@@ -2087,8 +2268,9 @@ function renderFinancialView(items = [], depts = []) {
               </select>
             </div>
             <div class="form-group">
-              <label class="form-label">EMD / e-PBG Number (D.D./PBG No) <span style="color: var(--red-500);">*</span></label>
-              <input type="text" id="finDdNo" class="form-control" placeholder="e.g. 1396" required />
+              <label class="form-label">EMD / e-PBG Number (dd/bank name/yr/no) <span style="color: var(--red-500);">*</span></label>
+              <input type="text" id="finDdNo" class="form-control" placeholder="e.g. DD/SBI/2026/00123" required />
+              <small style="font-size:0.75rem;color:var(--neutral-500);">Official Format: <code>dd/bank name/yr/no</code> (e.g. DD/SBI/2026/00123)</small>
             </div>
             <div class="form-group">
               <label class="form-label">EMD / e-PBG Date (D.D. dt) <span style="color: var(--red-500);">*</span></label>
@@ -2266,6 +2448,29 @@ function bindFinancialEvents(items = []) {
     });
   }
 
+  // Real-time EMD / e-PBG Number format validation: dd/bank name/yr/no
+  const finDdNoEl = document.getElementById('finDdNo');
+  if (finDdNoEl) {
+    const validateDdInput = () => {
+      const val = finDdNoEl.value.trim();
+      const errEl = document.getElementById('finDdNoError');
+      if (errEl) errEl.remove();
+      const typeVal = document.getElementById('finType')?.value || 'EMD';
+      const rx = typeVal.toUpperCase().includes('EMD') ? EMD_NO_REGEX : EPBG_NO_REGEX;
+      if (val && !rx.test(val)) {
+        const err = document.createElement('small');
+        err.id = 'finDdNoError';
+        err.style.cssText = 'color:#ef4444;font-size:0.78rem;display:block;margin-top:3px;';
+        err.textContent = '⚠ Invalid format. Must follow: dd/bank name/yr/no (e.g. DD/SBI/2026/00123)';
+        finDdNoEl.parentNode.appendChild(err);
+        return false;
+      }
+      return true;
+    };
+    finDdNoEl.addEventListener('blur', validateDdInput);
+    document.getElementById('finType')?.addEventListener('change', validateDdInput);
+  }
+
   // Auto-convert numeric Amount to Words
   const amountInput = document.getElementById('finAmount');
   const wordsInput = document.getElementById('finAmountWords');
@@ -2327,6 +2532,15 @@ function bindFinancialEvents(items = []) {
     if (bidNoVal && !GEM_BID_REGEX.test(bidNoVal)) {
       alert('Invalid Bid Number format.\nMust be: GEM/YYYY/B/XXXXXXX\nExample: GEM/2025/B/6425148');
       document.getElementById('finBidNo')?.focus();
+      return;
+    }
+    // EMD / e-PBG number format validation: dd/bank name/yr/no
+    const ddNoVal = (document.getElementById('finDdNo')?.value || '').trim();
+    const finTypeVal = document.getElementById('finType')?.value || 'EMD';
+    const ddRegex = finTypeVal.toUpperCase().includes('EMD') ? EMD_NO_REGEX : EPBG_NO_REGEX;
+    if (!ddRegex.test(ddNoVal)) {
+      alert('Invalid EMD / D.D. Number format.\nMust follow: dd/bank name/yr/no\nExample: DD/SBI/2026/00123');
+      document.getElementById('finDdNo')?.focus();
       return;
     }
     // Cross-date validation
@@ -2457,11 +2671,6 @@ function renderScrutinyView(bids, evaluations = [], selectedBidId = null) {
           <textarea id="scrutinyReason" class="form-control" placeholder="Specify exact non-compliance reasons..."></textarea>
         </div>
 
-        <div class="form-group full-width">
-          <label class="form-label">Specification Report (Optional) — PDF, DOC, DOCX, XLS, XLSX, PNG, JPG (max 10MB)</label>
-          <input type="file" id="indentSpecFile" class="form-control" accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg" style="padding:0.4rem;" />
-          <small id="indentSpecFileStatus" style="font-size:0.8rem;color:var(--text-secondary);"></small>
-        </div>
         <div class="form-group full-width">
           <button type="submit" class="btn btn-primary">
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
@@ -2933,11 +3142,6 @@ function renderCommitteeView(meetings = [], indents = [], bids = [], selectedMee
           <textarea id="committeeReasonability" class="form-control" rows="2" required>The L1 rate quoted is verified against market survey and found reasonable.</textarea>
         </div>
         <div class="form-group full-width">
-          <label class="form-label">Specification Report (Optional) — PDF, DOC, DOCX, XLS, XLSX, PNG, JPG (max 10MB)</label>
-          <input type="file" id="indentSpecFile" class="form-control" accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg" style="padding:0.4rem;" />
-          <small id="indentSpecFileStatus" style="font-size:0.8rem;color:var(--text-secondary);"></small>
-        </div>
-        <div class="form-group full-width">
           <button type="submit" class="btn btn-primary">
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z"/><path d="M12 18V6"/><path d="M16 10a4 4 0 0 0-8 0"/></svg>
             Save Resolution & Register Meeting
@@ -3199,7 +3403,7 @@ function renderCommitteeView(meetings = [], indents = [], bids = [], selectedMee
 
                 <!-- Body Paragraph -->
                 <div style="text-align:justify; font-size:0.95rem; line-height:2; margin-bottom:4rem; color:#1e293b;">
-                  અત્રેની સંસ્થા ખાતે જરૂરી <strong>${agenda.item_name || currentMeeting.item_name || 'Handling & Shifting Services'}</strong> માટે બીડ પ્રસિદ્ધ કરવામાં આવેલ જે અન્વયે તબક્કાવારની પ્રક્રિયાને અંતે લાયક ઠરેલ સૌથી ઓછા ભાવ આપનાર <strong>L1 પેઢી ${agenda.l1_vendor || currentMeeting.l1_vendor || 'Tousman Ventures Pvt. Ltd. અમદાવાદ'}</strong> તરફથી રૂ.<strong>${(agenda.l1_amount || currentMeeting.l1_amount) ? parseFloat(agenda.l1_amount || currentMeeting.l1_amount).toLocaleString('en-IN') + '/-' : '૫,૪૯,૦૦૦/-'}</strong> અંકે રૂપિયા <strong>${numToGujaratiWords(agenda.l1_amount || currentMeeting.l1_amount || 549000)} પુરા</strong> ના ભાવ મળેલ છે. સદર મંજૂરી માટે DPC સ્તરે સત્તા પ્રદાન થયેલ હોવાથી મંજુરી આપવા ઘટતી કાર્યવાહી કરવા વિનંતી.
+                  અત્રેની સંસ્થા ખાતે જરૂરી <strong>${agenda.item_name || currentMeeting.item_name || '...................'}</strong> માટે બીડ પ્રસિદ્ધ કરવામાં આવેલ જે અન્વયે તબક્કાવારની પ્રક્રિયાને અંતે લાયક ઠરેલ સૌથી ઓછા ભાવ આપનાર <strong>L1 પેઢી ${agenda.l1_vendor || currentMeeting.l1_vendor || '...................'}</strong> તરફથી રૂ.<strong>${(agenda.l1_amount || currentMeeting.l1_amount) ? parseFloat(agenda.l1_amount || currentMeeting.l1_amount).toLocaleString('en-IN') + '/-' : '......../-'}</strong> અંકે રૂપિયા <strong>${(agenda.l1_amount || currentMeeting.l1_amount) ? numToGujaratiWords(agenda.l1_amount || currentMeeting.l1_amount) + ' પુરા' : '...................'}</strong> ના ભાવ મળેલ છે. સદર મંજૂરી માટે DPC સ્તરે સત્તા પ્રદાન થયેલ હોવાથી મંજુરી આપવા ઘટતી કાર્યવાહી કરવા વિનંતી.
                 </div>
 
                 <!-- Right-aligned Signature -->
@@ -3925,7 +4129,7 @@ function renderCommitteeView(meetings = [], indents = [], bids = [], selectedMee
 
                 <!-- Certificate Body Text -->
                 <div style="text-align:justify; font-size:1.1rem; line-height:2.4; margin-bottom:6rem; color:#1e293b; font-family:'Shruti', sans-serif;">
-                  સંસ્થા <strong>${currentMeeting.institute_name || 'એલ. ડી. કોલેજ ઓફ એન્જિનિયરિંગ, અમદાવાદ'}</strong> દ્વારા (હાઉસકીપીંગ સેવા/મેનપાવર આઉટસોર્સિંગ સેવા/ સાધન સામગ્રી/ફર્નિચર/અન્ય) <strong>${agenda.item_name || currentMeeting.item_name || 'Handling & Shifting Services'}</strong> ની ખરીદી માટે GeM પોર્ટલ પર બીડ નંબર <strong>${currentMeeting.bid_no || agenda.bid_no || 'GEM/2026/B/7586906'}</strong> થી પ્રસિદ્ધ કરવામાં આવેલ બીડ તેમજ સદર બીડમાં આવેલ L1 બીડર સરકારશ્રી દ્વારા પ્રસિદ્ધ કરવામાં આવેલ પ્રવર્તમાન ઠરાવો, પરિપત્રો, ખરીદ નીતિ સાથે તેમજ GeM પોર્ટલના પ્રવર્તમાન નિયમો સાથે સુસંગત છે તે બાબતને હું પ્રમાણિત કરું છું.
+                  સંસ્થા <strong>${currentMeeting.institute_name || 'એલ. ડી. કોલેજ ઓફ એન્જિનિયરિંગ, અમદાવાદ'}</strong> દ્વારા (હાઉસકીપીંગ સેવા/મેનપાવર આઉટસોર્સિંગ સેવા/ સાધન સામગ્રી/ફર્નિચર/અન્ય) <strong>${agenda.item_name || currentMeeting.item_name || '...................'}</strong> ની ખરીદી માટે GeM પોર્ટલ પર બીડ નંબર <strong>${currentMeeting.bid_no || agenda.bid_no || '...................'}</strong> થી પ્રસિદ્ધ કરવામાં આવેલ બીડ તેમજ સદર બીડમાં આવેલ L1 બીડર સરકારશ્રી દ્વારા પ્રસિદ્ધ કરવામાં આવેલ પ્રવર્તમાન ઠરાવો, પરિપત્રો, ખરીદ નીતિ સાથે તેમજ GeM પોર્ટલના પ્રવર્તમાન નિયમો સાથે સુસંગત છે તે બાબતને હું પ્રમાણિત કરું છું.
                 </div>
 
                 <!-- Right-aligned Signature -->
@@ -5137,9 +5341,9 @@ let activeDeliveryTab = 'receipt';
 
 function renderDeliveryView(orders = [], vouchers = [], depts = [], inspections = []) {
   const selectedOrder = orders[0] || null;
-  const initialQty = selectedOrder?.quantity || selectedOrder?.indent_qty || 2;
-  const initialTotal = selectedOrder?.total_value || selectedOrder?.total_cost || 28360;
-  const initialUnit = selectedOrder?.unit_price || (initialQty > 0 ? (initialTotal / initialQty) : 14180);
+  const initialQty = selectedOrder?.quantity || selectedOrder?.indent_qty || '';
+  const initialTotal = selectedOrder?.total_value || selectedOrder?.total_cost || '';
+  const initialUnit = selectedOrder?.unit_price || (initialQty && initialTotal ? (Number(initialTotal) / Number(initialQty)).toFixed(2) : '');
 
   const orderOpts = orders.length
     ? orders.map(o => `<option value="${o.id}">#${o.id} – ${o.order_no || 'PO'} | ${(o.item_name || '').substring(0, 35)} [₹${parseFloat(o.total_value || o.total_cost || 0).toLocaleString('en-IN')}]</option>`).join('')
@@ -5381,13 +5585,88 @@ function renderDeliveryView(orders = [], vouchers = [], depts = [], inspections 
 
               <div>
                 <label class="form-label" style="font-size:0.82rem; font-weight:600;">Party Address</label>
-                <textarea id="insp_supplier_address" class="form-control" rows="2" style="font-size:0.85rem;">${selectedOrder?.supplier_address || '201-208, Palak Prime, Opp. Hotel Double Tree by Hilton,\nISCON-Ambali Road, Ahmedabad-380058, Gujarat'}</textarea>
+                <textarea id="insp_supplier_address" class="form-control" rows="2" placeholder="Supplier full address" style="font-size:0.85rem;">${selectedOrder?.supplier_address || ''}</textarea>
               </div>
 
               <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.75rem;">
                 <div>
                   <label class="form-label" style="font-size:0.82rem; font-weight:600;">Order No.</label>
-                  <input type="text" id="insp_order_no" class="form-control" value="${selectedOrder?.order_no || 'DTE/0215/08/2025'}" style="font-size:0.85rem;" />
+                  <input type="text" id="insp_order_no" class="form-control" value="${selectedOrder?.order_no || ''}" placeholder="PO / Order Number" style="font-size:0.85rem;" />
+                </div>
+                <div>
+                  <label class="form-label" style="font-size:0.82rem; font-weight:600;">Order Date</label>
+                  <input type="date" id="insp_order_date" class="form-control" value="${selectedOrder?.order_date ? new Date(selectedOrder.order_date).toISOString().split('T')[0] : ''}" style="font-size:0.85rem;" />
+                </div>
+                <div>
+                  <label class="form-label" style="font-size:0.82rem; font-weight:600;">Order Qty (Institute)</label>
+                  <input type="text" id="insp_qty_inst" class="form-control" value="${initialQty ? `${String(initialQty).padStart(2, '0')} Nos.` : ''}" placeholder="e.g. 02 Nos." style="font-size:0.85rem;" />
+                </div>
+                <div>
+                  <label class="form-label" style="font-size:0.82rem; font-weight:600;">Allocated Qty (Dept.)</label>
+                  <input type="text" id="insp_qty_dept" class="form-control" placeholder="e.g. Allocated Qty. to Dept. 01 No." style="font-size:0.85rem;" />
+                </div>
+                <div>
+                  <label class="form-label" style="font-size:0.82rem; font-weight:600;">Due Date of Delivery</label>
+                  <input type="text" id="insp_due_date" class="form-control" value="As per P.O" style="font-size:0.85rem;" />
+                </div>
+                <div>
+                  <label class="form-label" style="font-size:0.82rem; font-weight:600;">Goods Receipt Date</label>
+                  <input type="date" id="insp_receipt_date" class="form-control" style="font-size:0.85rem;" />
+                </div>
+                <div style="grid-column:span 2;">
+                  <label class="form-label" style="font-size:0.82rem; font-weight:600;">Total Order Amount (₹)</label>
+                  <input type="number" id="insp_total_amount" class="form-control" step="0.01" value="${initialTotal}" placeholder="Total PO amount" style="font-size:0.85rem;" />
+                </div>
+              </div>
+            </div>
+
+            <!-- Column 2: Inspection Findings & Committee -->
+            <div style="background:var(--bg-secondary); border:1px solid var(--border-color); border-radius:8px; padding:1.25rem; display:flex; flex-direction:column; gap:0.9rem;">
+              <h4 style="font-size:0.95rem; font-weight:700; color:var(--accent-green, #10b981); margin:0 0 0.5rem 0; padding-bottom:0.5rem; border-bottom:1px solid var(--border-color);">
+                🔍 Technical Inspection Findings &amp; Committee
+              </h4>
+
+              <div>
+                <label class="form-label" style="font-size:0.82rem; font-weight:600;">Inspection Remarks / Serial Numbers</label>
+                <textarea id="insp_remarks" class="form-control" rows="3" placeholder="e.g. Received in good condition; verified specs and serial numbers..." style="font-size:0.85rem;"></textarea>
+              </div>
+
+              <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.75rem;">
+                <div>
+                  <label class="form-label" style="font-size:0.82rem; font-weight:600;">Any Deviation Observed?</label>
+                  <select id="insp_deviation_select" class="form-control" style="font-size:0.85rem;">
+                    <option value="No">No</option>
+                    <option value="Yes">Yes</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="form-label" style="font-size:0.82rem; font-weight:600;">Acceptance Status</label>
+                  <select id="insp_acceptance_status" class="form-control" style="font-size:0.85rem;">
+                    <option value="Accepted">Accepted</option>
+                    <option value="Fully Functional & Accepted">Fully Functional &amp; Accepted</option>
+                    <option value="Rejected">Rejected</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label class="form-label" style="font-size:0.82rem; font-weight:600;">Deviation Details (If Yes)</label>
+                <input type="text" id="insp_deviation_text" class="form-control" placeholder="Specify deviation details if applicable" style="font-size:0.85rem;" />
+              </div>
+
+              <div>
+                <label class="form-label" style="font-size:0.82rem; font-weight:600;">Date of Inspection</label>
+                <input type="date" id="insp_date" class="form-control" value="${new Date().toISOString().split('T')[0]}" style="font-size:0.85rem;" />
+              </div>
+
+              <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.75rem;">
+                <div>
+                  <label class="form-label" style="font-size:0.8rem; font-weight:600;">Inspector 1 Name</label>
+                  <input type="text" id="insp_member1_name" class="form-control" placeholder="e.g. Dr. A. B. Patel" style="font-size:0.85rem;" />
+                </div>
+                <div>
+                  <label class="form-label" style="font-size:0.8rem; font-weight:600;">Inspector 1 Designation</label>
+                  <input type="text" id="insp_member1_desig" class="form-control" placeholder="e.g. Expert Member / HOD" style="font-size:0.85rem;" />
                 </div>
                 <div>
                   <label class="form-label" style="font-size:0.8rem; font-weight:600;">Inspector 2 Name</label>
@@ -5883,7 +6162,7 @@ function bindDeliveryEvents(orders = [], vouchers = [], depts = [], inspections 
   // Tab Switcher
   document.querySelectorAll('.delivery-tab-btn').forEach(btn => {
     btn.addEventListener('click', (e) => {
-      const tab = e.target.getAttribute('data-tab');
+      const tab = e.currentTarget.getAttribute('data-tab');
       if (tab) {
         activeDeliveryTab = tab;
         const appEl = document.getElementById('app');
@@ -5898,6 +6177,7 @@ function bindDeliveryEvents(orders = [], vouchers = [], depts = [], inspections 
   makeSearchable('inspOrderSelect');
   makeSearchable('passOrderSelect');
   makeSearchable('mr_dept_name');
+  makeSearchable('pass_dept_name');
 
   // Set max=today on receipt/installation dates
   const todayStr = new Date().toISOString().split('T')[0];
@@ -5912,9 +6192,9 @@ function bindDeliveryEvents(orders = [], vouchers = [], depts = [], inspections 
     const ordId = e.target.value;
     const ord = orders.find(o => String(o.id) === String(ordId));
     if (ord) {
-      const qty = ord.quantity || ord.indent_qty || 2;
-      const total = ord.total_value || ord.total_cost || 28360;
-      const unit = ord.unit_price || (qty > 0 ? (total / qty) : 14180);
+      const qty = ord.quantity || ord.indent_qty || 1;
+      const total = ord.total_value || ord.total_cost || '';
+      const unit = ord.unit_price || (qty > 0 && total ? (Number(total) / Number(qty)).toFixed(2) : '');
 
       const supName = document.getElementById('mr_supplier_name');
       const supAddr = document.getElementById('mr_supplier_address');
@@ -5936,7 +6216,10 @@ function bindDeliveryEvents(orders = [], vouchers = [], depts = [], inspections 
       if (totalPrice) totalPrice.value = total;
       if (poQty) poQty.value = qty;
       if (qtyRec) qtyRec.value = qty;
-      if (deptName && ord.dept_name) deptName.value = ord.dept_name;
+      if (deptName && ord.dept_name) {
+        deptName.value = ord.dept_name;
+        deptName.dispatchEvent(new Event('change', { bubbles: true }));
+      }
     }
   });
 
@@ -5970,6 +6253,8 @@ function bindDeliveryEvents(orders = [], vouchers = [], depts = [], inspections 
     }
   }
 
+  document.getElementById('downloadReceiptNoteTopBtn')?.addEventListener('click', downloadMaterialReceipt);
+  document.getElementById('downloadReceiptNoteBottomBtn')?.addEventListener('click', downloadMaterialReceipt);
   document.getElementById('downloadMaterialReceiptTopBtn')?.addEventListener('click', downloadMaterialReceipt);
   document.getElementById('downloadMaterialReceiptBottomBtn')?.addEventListener('click', downloadMaterialReceipt);
 
@@ -5979,8 +6264,8 @@ function bindDeliveryEvents(orders = [], vouchers = [], depts = [], inspections 
     const ordId = e.target.value;
     const ord = orders.find(o => String(o.id) === String(ordId));
     if (ord) {
-      const qty = ord.quantity || ord.indent_qty || 2;
-      const total = ord.total_value || ord.total_cost || 28360;
+      const qty = ord.quantity || ord.indent_qty || 1;
+      const total = ord.total_value || ord.total_cost || '';
 
       const itemName = document.getElementById('insp_item_name');
       const deptName = document.getElementById('insp_consignee_dept');
@@ -5992,7 +6277,10 @@ function bindDeliveryEvents(orders = [], vouchers = [], depts = [], inspections 
       const totalAmount = document.getElementById('insp_total_amount');
 
       if (itemName && ord.item_name) itemName.value = ord.item_name;
-      if (deptName && ord.dept_name) deptName.value = ord.dept_name;
+      if (deptName && ord.dept_name) {
+        deptName.value = ord.dept_name;
+        deptName.dispatchEvent(new Event('change', { bubbles: true }));
+      }
       if (supName && ord.supplier_name) supName.value = ord.supplier_name;
       if (supAddr && ord.supplier_address) supAddr.value = ord.supplier_address;
       if (ordNo && ord.order_no) ordNo.value = ord.order_no;
@@ -6050,7 +6338,10 @@ function bindDeliveryEvents(orders = [], vouchers = [], depts = [], inspections 
       if (!ins) return;
 
       const inspOrderSel = document.getElementById('inspOrderSelect');
-      if (inspOrderSel && ins.order_id) inspOrderSel.value = ins.order_id;
+      if (inspOrderSel && ins.order_id) {
+        inspOrderSel.value = ins.order_id;
+        inspOrderSel.dispatchEvent(new Event('change', { bubbles: true }));
+      }
 
       const itemName = document.getElementById('insp_item_name');
       const deptName = document.getElementById('insp_consignee_dept');
@@ -6094,8 +6385,8 @@ function bindDeliveryEvents(orders = [], vouchers = [], depts = [], inspections 
     const ordId = e.target.value;
     const ord = orders.find(o => String(o.id) === String(ordId));
     if (ord) {
-      const qty = ord.quantity || ord.indent_qty || 2;
-      const total = ord.total_value || ord.total_cost || 28360;
+      const qty = ord.quantity || ord.indent_qty || 1;
+      const total = ord.total_value || ord.total_cost || '';
 
       const itemName = document.getElementById('pass_item_name');
       const deptName = document.getElementById('pass_dept_name');
@@ -6110,7 +6401,16 @@ function bindDeliveryEvents(orders = [], vouchers = [], depts = [], inspections 
       const netPayment = document.getElementById('pass_net_payment');
 
       if (itemName && ord.item_name) itemName.value = ord.item_name;
-      if (deptName && ord.dept_name) deptName.value = ord.dept_name;
+      if (deptName && ord.dept_name) {
+        deptName.value = ord.dept_name;
+        deptName.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      const bidNoEl = document.getElementById('pass_bid_no');
+      const bidDateEl = document.getElementById('pass_bid_date');
+      if (bidNoEl) bidNoEl.value = ord.gem_bid_no || '';
+      if (bidDateEl && ord.gem_bid_date) {
+        try { bidDateEl.value = new Date(ord.gem_bid_date).toISOString().split('T')[0]; } catch (_) {}
+      }
       if (ordQty) ordQty.value = `${String(qty).padStart(2, '0')} No(s).`;
       if (contractNo && ord.order_no) contractNo.value = ord.order_no;
       if (contractDate && ord.order_date) contractDate.value = new Date(ord.order_date).toISOString().split('T')[0];
@@ -6204,12 +6504,12 @@ let inquiryFormItems = [
 
 let compFundType = 'Govt Fund';
 let compVendors = [
-  { name: 'AKSH Services', address: "1-Anand Bhavan, Abadnagar Bopal, A'bad", rate: '2500.00', tax: '450.00', other: '0.00', total: '2950.00', tc: 'Payment within 30 days' },
-  { name: 'FAST Services', address: "I-2, GF-Kumkum Residency B/h Satyam Hospital, Chandkheda A'bad", rate: '2800.00', tax: '504.00', other: '0.00', total: '3304.00', tc: '1 Year Warranty' },
-  { name: 'KARAN Enterprise', address: "C-10 Appts, Central jail road, Subhashbridge, A'bad", rate: '3100.00', tax: '558.00', other: '0.00', total: '3658.00', tc: 'Doorstep service' }
+  { name: '', address: '', rate: '', tax: '', other: '', total: '', tc: '' },
+  { name: '', address: '', rate: '', tax: '', other: '', total: '', tc: '' },
+  { name: '', address: '', rate: '', tax: '', other: '', total: '', tc: '' }
 ];
 let compItems = [
-  { item_name: 'CAMC of Canon IR 2002 Copier machine', qty: '01 No.', remarks: '' }
+  { item_name: '', qty: '', remarks: '' }
 ];
 
 function renderRepairsView(depts, requests) {
@@ -7049,7 +7349,7 @@ function renderRepairsView(depts, requests) {
 
           <!-- Gujarati Body -->
           <div style="font-size:0.98rem;line-height:2.2;text-align:justify;margin-bottom:2.5rem;">
-            પુર્વ પૃષ્ઠ <u style="font-weight:700;" id="prev_doc46_page">૧</u> ની નોંધ ઉપર આચાર્યા શ્રી તરફથી મળેલ મંજુરી અન્વયે અત્રેની સંસ્થાનાં <u style="font-weight:700;" id="prev_doc46_dept_body">Library</u> વિભાગ/વિદ્યાશાખાનાં <u style="font-weight:700;" id="prev_doc46_eq">Canon IR 2002 Copier machine</u> સાધન/સાધનોનાં રીપેરીંગ માટે તા. <u style="font-weight:700;" id="prev_doc46_lastdate">15/07/2026</u> સુધીમાં વિવિધ પેઢીઓ પાસેથી ભાવપત્રક મંગાવવામાં આવેલ. સમય મર્યાદામાં મળેલ ભાવપત્રકોનાં તુલનાત્મક પત્રક મુજબ જરૂરી રીપેરીંગ માટે સૌથી ઓછા ભાવ આપનાર પાર્ટી <u style="font-weight:700;" id="prev_doc46_l1">M/s AKSH Services, Ahmedabad</u> છે. / આ સાથે સામેલ પત્રક મુજબ છે. પેઢી/પેઢીઓ દ્વારા આપવામાં આવેલ ભાવ વ્યાજબી જણાય છે. આ સાથે ખરીદ સમિતિની તા. <u style="font-weight:700;" id="prev_doc46_mtgdate">20/07/2026</u> ની બેઠકની કાર્યવાહી નોંધ સામેલ છે. સદર બાબતો ધ્યાને લઇ લાયક ઠરેલ પેઢી/પેઢીઓને વર્ક ઓર્ડર આપવા બાબતે રજુ કરેલ છે.
+            પુર્વ પૃષ્ઠ <u style="font-weight:700;" id="prev_doc46_page">...</u> ની નોંધ ઉપર આચાર્યા શ્રી તરફથી મળેલ મંજુરી અન્વયે અત્રેની સંસ્થાનાં <u style="font-weight:700;" id="prev_doc46_dept_body">...</u> વિભાગ/વિદ્યાશાખાનાં <u style="font-weight:700;" id="prev_doc46_eq">...</u> સાધન/સાધનોનાં રીપેરીંગ માટે તા. <u style="font-weight:700;" id="prev_doc46_lastdate">...</u> સુધીમાં વિવિધ પેઢીઓ પાસેથી ભાવપત્રક મંગાવવામાં આવેલ. સમય મર્યાદામાં મળેલ ભાવપત્રકોનાં તુલનાત્મક પત્રક મુજબ જરૂરી રીપેરીંગ માટે સૌથી ઓછા ભાવ આપનાર પાર્ટી <u style="font-weight:700;" id="prev_doc46_l1">...</u> છે. / આ સાથે સામેલ પત્રક મુજબ છે. પેઢી/પેઢીઓ દ્વારા આપવામાં આવેલ ભાવ વ્યાજબી જણાય છે. આ સાથે ખરીદ સમિતિની તા. <u style="font-weight:700;" id="prev_doc46_mtgdate">...</u> ની બેઠકની કાર્યવાહી નોંધ સામેલ છે. સદર બાબતો ધ્યાને લઇ લાયક ઠરેલ પેઢી/પેઢીઓને વર્ક ઓર્ડર આપવા બાબતે રજુ કરેલ છે.
           </div>
 
           <!-- Signatures (3 tiers) -->
@@ -7143,29 +7443,29 @@ function renderRepairsView(depts, requests) {
               <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.6rem;margin-bottom:0.6rem;">
                 <div class="form-group">
                   <label class="form-label">Ref. Bill No. <span style="color:var(--red-500);">*</span></label>
-                  <input type="text" id="doc47_bill_no" class="form-control" value="16707" placeholder="e.g. 16707 or 554" required />
+                  <input type="text" id="doc47_bill_no" class="form-control" value="" placeholder="e.g. 16707 or 554" required />
                 </div>
                 <div class="form-group">
                   <label class="form-label">Bill Date <span style="color:var(--red-500);">*</span></label>
-                  <input type="date" id="doc47_bill_date" class="form-control" value="2021-02-10" required />
+                  <input type="date" id="doc47_bill_date" class="form-control" value="" required />
                 </div>
               </div>
               <div class="form-group" style="margin-bottom:0.6rem;">
                 <label class="form-label">Party / Vendor Name &amp; City <span style="color:var(--red-500);">*</span></label>
-                <input type="text" id="doc47_party_name" class="form-control" value="Chandkheda Medical Store, Ahmedabad" placeholder="e.g. Chandkheda Medical Store, Ahmedabad" required />
+                <input type="text" id="doc47_party_name" class="form-control" value="" placeholder="e.g. Vendor Name, City" required />
               </div>
               <div class="form-group" style="margin-bottom:0.6rem;">
                 <label class="form-label">For Item / Repairing Description <span style="color:var(--red-500);">*</span></label>
-                <input type="text" id="doc47_item_desc" class="form-control" value="Sanitizer, Qty: 19 Bottles (500 ml each)" placeholder="e.g. Sanitizer, Qty: 19 Bottles (500 ml each) or Repairing of Copier" required />
+                <input type="text" id="doc47_item_desc" class="form-control" value="" placeholder="e.g. Item / Equipment Repairing description" required />
               </div>
               <div style="display:grid;grid-template-columns:1.2fr 1fr;gap:0.6rem;margin-bottom:0.6rem;">
                 <div class="form-group">
                   <label class="form-label">A.T. / Purchase Order No. <span style="color:var(--red-500);">*</span></label>
-                  <input type="text" id="doc47_po_no" class="form-control" value="LDCE/Store/Covid-19/sanitizer" placeholder="e.g. LDCE/Store/Covid-19/sanitizer" required />
+                  <input type="text" id="doc47_po_no" class="form-control" value="" placeholder="e.g. LDCE/Store/PO/2026/001" required />
                 </div>
                 <div class="form-group">
                   <label class="form-label">P.O. / Order Date <span style="color:var(--red-500);">*</span></label>
-                  <input type="date" id="doc47_po_date" class="form-control" value="2021-02-09" required />
+                  <input type="date" id="doc47_po_date" class="form-control" value="" required />
                 </div>
               </div>
               <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.6rem;">
@@ -7321,25 +7621,25 @@ function renderRepairsView(depts, requests) {
           <!-- 1. Ref Bill No & Party -->
           <div style="display:flex;justify-content:space-between;align-items:flex-start;font-size:0.95rem;margin-bottom:0.6rem;line-height:1.4;color:#000;">
             <div>
-              <strong>1. &nbsp;Ref. Bill No</strong> <span id="prev_doc47_bill_no" style="font-weight:700;color:#dc2626;">16707</span>
-              <strong>Dt</strong> <span id="prev_doc47_bill_date" style="font-weight:700;color:#dc2626;">10/02/2021</span>
-              <strong>for</strong> <span id="prev_doc47_item_desc" style="font-weight:700;color:#dc2626;">Sanitizer, Qty: 19 Bottles (500 ml each)</span>
+              <strong>1. &nbsp;Ref. Bill No</strong> <span id="prev_doc47_bill_no" style="font-weight:700;color:#dc2626;">_____</span>
+              <strong>Dt</strong> <span id="prev_doc47_bill_date" style="font-weight:700;color:#dc2626;">_____</span>
+              <strong>for</strong> <span id="prev_doc47_item_desc" style="font-weight:700;color:#dc2626;">_________________</span>
             </div>
             <div style="white-space:nowrap;margin-left:1rem;">
-              <strong>Party :-</strong> <span id="prev_doc47_party_name" style="font-weight:700;color:#dc2626;">Chandkheda Medical Store, Ahmedabad</span>
+              <strong>Party :-</strong> <span id="prev_doc47_party_name" style="font-weight:700;color:#dc2626;">_________________</span>
             </div>
           </div>
 
           <!-- 2. PO / Order No -->
           <div style="font-size:0.95rem;margin-bottom:0.6rem;line-height:1.4;color:#000;">
             <strong>2 &nbsp; <span id="prev_doc47_po_label">A.T. No./Purchase Order No.</span></strong>
-            <span id="prev_doc47_po_no" style="font-weight:700;color:#dc2626;">LDCE/Store/Covid-19/sanitizer</span>,
-            <strong>Dated</strong> <span id="prev_doc47_po_date" style="font-weight:700;color:#dc2626;">09/02/2021</span>
+            <span id="prev_doc47_po_no" style="font-weight:700;color:#dc2626;">_________________</span>,
+            <strong>Dated</strong> <span id="prev_doc47_po_date" style="font-weight:700;color:#dc2626;">_____</span>
           </div>
 
           <!-- 3. Comparative statement date (Repair only) -->
           <div id="prev_doc47_comp_row" style="${activePassForPaymentType === 'repair' ? '' : 'display:none;'} font-size:0.95rem;margin-bottom:0.6rem;color:#000;">
-            <strong>3. &nbsp;Comparative Statement dated:</strong> <span id="prev_doc47_comp_date" style="font-weight:700;color:#dc2626;">05/02/2021</span>
+            <strong>3. &nbsp;Comparative Statement dated:</strong> <span id="prev_doc47_comp_date" style="font-weight:700;color:#dc2626;">_____</span>
           </div>
 
           <!-- Certified that: -->
@@ -7698,7 +7998,12 @@ function renderRepairsView(depts, requests) {
             </div>
             <div class="form-group">
               <label class="form-label">Name of Equipment / Instruments <span style="color:var(--red-500);">*</span></label>
-              <input type="text" id="repairName" class="form-control" placeholder="e.g. Lathe Machine, Oscilloscope, CRO" required />
+              <div style="position:relative;" id="repairNameComboWrapper">
+                <input type="text" id="repairName" class="form-control" placeholder="Select department equipment or type name..." autocomplete="off" style="padding-right:2rem;" required />
+                <button type="button" id="repairNameToggleBtn" tabindex="-1" title="Show department equipments" style="position:absolute;right:6px;top:50%;transform:translateY(-50%);background:transparent;border:none;cursor:pointer;color:var(--text-secondary,#64748b);font-size:0.85rem;padding:2px 6px;">▾</button>
+                <div id="repairNameDropdown" style="position:absolute;z-index:9999;background:var(--bg-primary,#fff);border:1px solid var(--border-color,#e2e8f0);border-radius:6px;max-height:220px;overflow-y:auto;width:100%;box-shadow:0 4px 16px rgba(0,0,0,0.12);display:none;top:calc(100% + 2px);left:0;"></div>
+              </div>
+              <small id="repairEquipHint" style="font-size:0.75rem;color:var(--neutral-500);">Selecting an equipment auto-fills Purchase Date &amp; Cost of Purchase.</small>
             </div>
             <div class="form-group">
               <label class="form-label">Purchase Date <span style="color:var(--red-500);">*</span></label>
@@ -7970,7 +8275,7 @@ function bindRepairsEvents(depts = [], requests = []) {
       container.innerHTML = compVendors.map((v, idx) => `
         <div style="background:var(--neutral-850,#1a1a2e);border:1px solid var(--neutral-700,#444);border-radius:6px;padding:0.75rem;">
           <div style="font-size:0.8rem;font-weight:700;color:var(--accent-primary,#818cf8);margin-bottom:0.5rem;display:flex;justify-content:space-between;">
-            <span>Vendor ${idx + 1} (${idx === 0 ? 'AKSH Services' : (idx === 1 ? 'FAST Services' : 'KARAN Enterprise')})</span>
+            <span>Vendor ${idx + 1}</span>
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.5rem;margin-bottom:0.5rem;">
             <div class="form-group">
@@ -9312,7 +9617,7 @@ function bindRepairsEvents(depts = [], requests = []) {
         meetingDateEl.value = d.toISOString().split('T')[0];
       }
       if (l1VendorEl && !l1VendorEl.value) {
-        l1VendorEl.value = 'M/s AKSH Services, Ahmedabad';
+        l1VendorEl.value = selected.vendor_name || '';
       }
 
       updateDoc46Preview();
@@ -9462,10 +9767,10 @@ function bindRepairsEvents(depts = [], requests = []) {
       }
 
       // 1. Bill no & date & item & party
-      const bNo = billNoEl?.value?.trim() || '16707';
-      const bDate = formatDate(billDateEl?.value) || '10/02/2021';
-      const itDesc = itemDescEl?.value?.trim() || 'Sanitizer, Qty: 19 Bottles (500 ml each)';
-      const pName = partyNameEl?.value?.trim() || 'Chandkheda Medical Store, Ahmedabad';
+      const bNo = billNoEl?.value?.trim() || '_____';
+      const bDate = formatDate(billDateEl?.value) || '_____';
+      const itDesc = itemDescEl?.value?.trim() || '_________________';
+      const pName = partyNameEl?.value?.trim() || '_________________';
 
       const prevBNo = document.getElementById('prev_doc47_bill_no');
       if (prevBNo) prevBNo.textContent = bNo;
@@ -9479,8 +9784,8 @@ function bindRepairsEvents(depts = [], requests = []) {
       // 2. PO No & Date
       const poLabel = document.getElementById('prev_doc47_po_label');
       if (poLabel) poLabel.textContent = isNonGeM ? 'A.T. No./Purchase Order No.' : 'A.T. / Order No.';
-      const poNo = poNoEl?.value?.trim() || 'LDCE/Store/Covid-19/sanitizer';
-      const poDate = formatDate(poDateEl?.value) || '09/02/2021';
+      const poNo = poNoEl?.value?.trim() || '_________________';
+      const poDate = formatDate(poDateEl?.value) || '_____';
       const prevPoNo = document.getElementById('prev_doc47_po_no');
       if (prevPoNo) prevPoNo.textContent = poNo;
       const prevPoDate = document.getElementById('prev_doc47_po_date');
@@ -9488,12 +9793,12 @@ function bindRepairsEvents(depts = [], requests = []) {
 
       // 3. Comp date (repair only)
       const prevCompDate = document.getElementById('prev_doc47_comp_date');
-      if (prevCompDate) prevCompDate.textContent = formatDate(compDateEl?.value) || '05/02/2021';
+      if (prevCompDate) prevCompDate.textContent = formatDate(compDateEl?.value) || '_____';
 
       // Values for points
       const dept = deptEl?.value || 'Department';
       const payType = paymentTypeEl?.value || 'Full';
-      const bHead = budgetHeadEl?.value?.trim() || 'Gymkhana';
+      const bHead = budgetHeadEl?.value?.trim() || '_________';
       const amtNum = parseFloat(amountEl?.value || 0);
       const amtStr = amtNum > 0 ? amtNum.toLocaleString('en-IN') : '0';
       const amtWords = amountWordsEl?.value?.trim() || (amtNum > 0 ? numToEnglishWords(amtNum) : 'Rupees Zero Only');
@@ -9694,9 +9999,9 @@ function bindRepairsEvents(depts = [], requests = []) {
       if (itemDescEl) itemDescEl.value = selected.equipment_name || '';
       if (poNoEl) poNoEl.value = `LDCE/Store/Repair/${new Date().getFullYear()}/${selected.id}`;
       if (poDateEl) poDateEl.value = new Date().toISOString().split('T')[0];
-      if (partyNameEl) partyNameEl.value = 'M/s AKSH Services, Ahmedabad';
-      if (amountEl) amountEl.value = selected.est_repair_cost || 2950;
-      if (amountWordsEl) amountWordsEl.value = numToEnglishWords(selected.est_repair_cost || 2950);
+      if (partyNameEl) partyNameEl.value = selected.vendor_name || '';
+      if (amountEl) amountEl.value = selected.est_repair_cost || '';
+      if (amountWordsEl) amountWordsEl.value = selected.est_repair_cost ? numToEnglishWords(selected.est_repair_cost) : '';
       toggleTypeUI();
     };
 
@@ -9804,6 +10109,124 @@ function bindRepairsEvents(depts = [], requests = []) {
   }
 
   // Register Tab Events
+  makeSearchable('repairDept');
+  const repairTodayStr = new Date().toISOString().split('T')[0];
+  document.getElementById('repairPurchaseDate')?.setAttribute('max', repairTodayStr);
+  document.getElementById('repairDate')?.setAttribute('max', repairTodayStr);
+  document.getElementById('repairLastRepairDate')?.setAttribute('max', repairTodayStr);
+
+  // Department -> Equipment List Dropdown + Auto-fill (Purchase Date & Cost of Purchase)
+  const repairDeptEl = document.getElementById('repairDept');
+  const repairNameEl = document.getElementById('repairName');
+  const repairNameDropdownEl = document.getElementById('repairNameDropdown');
+  const repairNameToggleBtn = document.getElementById('repairNameToggleBtn');
+  const repairPurchaseDateEl = document.getElementById('repairPurchaseDate');
+  const repairCostEl = document.getElementById('repairCost');
+  const repairMarketValEl = document.getElementById('repairMarketValue');
+  const repairHintEl = document.getElementById('repairEquipHint');
+
+  let deptEquipments = [];
+
+  function renderRepairEquipDropdown(filter = '') {
+    if (!repairNameDropdownEl) return;
+    const q = (filter || '').toLowerCase().trim();
+    const matches = deptEquipments.filter(eq => !q || eq.equipment_name.toLowerCase().includes(q));
+    repairNameDropdownEl.innerHTML = '';
+    if (matches.length === 0) {
+      const emptyEl = document.createElement('div');
+      emptyEl.textContent = deptEquipments.length === 0
+        ? 'No recorded equipments for this department (type manually)'
+        : 'No matching equipment (you can type custom name)';
+      emptyEl.style.cssText = 'padding:0.5rem 0.75rem;font-size:0.82rem;color:var(--text-secondary,#64748b);';
+      repairNameDropdownEl.appendChild(emptyEl);
+    } else {
+      matches.forEach(eq => {
+        const row = document.createElement('div');
+        row.style.cssText = 'padding:0.5rem 0.75rem;cursor:pointer;font-size:0.84rem;border-bottom:1px solid var(--border-color,#f1f5f9);transition:background 0.1s;';
+        const dtLabel = eq.purchase_date ? new Date(eq.purchase_date).toLocaleDateString('en-GB') : '-';
+        const costLabel = eq.original_cost !== '' && eq.original_cost !== null ? `₹${Number(eq.original_cost).toLocaleString('en-IN')}` : '-';
+        row.innerHTML = `<div style="font-weight:600;color:var(--text-primary);">${eq.equipment_name}</div>
+          <div style="font-size:0.74rem;color:var(--text-secondary,#64748b);">Purchase Dt: ${dtLabel} • Cost: ${costLabel} • <span style="opacity:0.85;">${eq.source}</span></div>`;
+        row.addEventListener('mouseover', () => { row.style.background = 'var(--primary-50,#EEF2FF)'; });
+        row.addEventListener('mouseout', () => { row.style.background = ''; });
+        row.addEventListener('mousedown', (ev) => {
+          ev.preventDefault();
+          if (repairNameEl) repairNameEl.value = eq.equipment_name;
+          if (repairPurchaseDateEl) {
+            repairPurchaseDateEl.value = (eq.purchase_date && eq.purchase_date <= repairTodayStr) ? eq.purchase_date : '';
+          }
+          if (repairCostEl) {
+            repairCostEl.value = (eq.original_cost !== '' && eq.original_cost !== null) ? Number(eq.original_cost).toFixed(2) : '';
+          }
+          if (repairMarketValEl && eq.market_value) {
+            repairMarketValEl.value = Number(eq.market_value).toFixed(2);
+          }
+          repairNameDropdownEl.style.display = 'none';
+        });
+        repairNameDropdownEl.appendChild(row);
+      });
+    }
+    repairNameDropdownEl.style.display = 'block';
+  }
+
+  async function loadEquipmentsForDept(deptId, clearInputs = false) {
+    if (clearInputs) {
+      if (repairNameEl) repairNameEl.value = '';
+      if (repairPurchaseDateEl) repairPurchaseDateEl.value = '';
+      if (repairCostEl) repairCostEl.value = '';
+      if (repairMarketValEl) repairMarketValEl.value = '';
+    }
+    if (!deptId) {
+      deptEquipments = [];
+      return;
+    }
+    try {
+      const res = await api.getRepairDeptEquipments(deptId);
+      deptEquipments = res.data || [];
+      if (repairHintEl) {
+        repairHintEl.textContent = deptEquipments.length > 0
+          ? `${deptEquipments.length} equipment(s) found for selected department — click to select & auto-fill Purchase Date & Cost.`
+          : 'No prior equipment found for this department — type new equipment name manually.';
+      }
+    } catch (_) {
+      deptEquipments = [];
+    }
+  }
+
+  if (repairDeptEl?.value) {
+    loadEquipmentsForDept(repairDeptEl.value, false);
+  }
+  repairDeptEl?.addEventListener('change', (e) => {
+    loadEquipmentsForDept(e.target.value, true);
+  });
+  repairNameEl?.addEventListener('focus', () => renderRepairEquipDropdown(repairNameEl.value));
+  repairNameEl?.addEventListener('input', () => {
+    renderRepairEquipDropdown(repairNameEl.value);
+    const exact = deptEquipments.find(eq => eq.equipment_name.toLowerCase() === repairNameEl.value.trim().toLowerCase());
+    if (exact) {
+      if (repairPurchaseDateEl && exact.purchase_date && exact.purchase_date <= repairTodayStr) {
+        repairPurchaseDateEl.value = exact.purchase_date;
+      }
+      if (repairCostEl && exact.original_cost !== '' && exact.original_cost !== null) {
+        repairCostEl.value = Number(exact.original_cost).toFixed(2);
+      }
+    }
+  });
+  repairNameToggleBtn?.addEventListener('click', () => {
+    if (!repairNameDropdownEl) return;
+    if (repairNameDropdownEl.style.display === 'block') {
+      repairNameDropdownEl.style.display = 'none';
+    } else {
+      renderRepairEquipDropdown('');
+      repairNameEl?.focus();
+    }
+  });
+  repairNameEl?.addEventListener('blur', () => {
+    setTimeout(() => {
+      if (repairNameDropdownEl) repairNameDropdownEl.style.display = 'none';
+    }, 180);
+  });
+
   const prevRepairedEl = document.getElementById('repairPrevRepaired');
   const grpDate = document.getElementById('grpLastRepairDate');
   const grpAmt = document.getElementById('grpLastRepairAmount');

@@ -32,17 +32,18 @@ function setStoredUser(user) {
 export async function fetchApi(endpoint, options = {}) {
   const url = `${API_BASE}${endpoint}`;
   const token = getToken();
+  const isFormData = options.body instanceof FormData;
 
   const config = {
+    ...options,
     headers: {
-      'Content-Type': 'application/json',
+      ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
       ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
       ...options.headers,
     },
-    ...options,
   };
 
-  if (config.body && typeof config.body === 'object') {
+  if (!isFormData && config.body && typeof config.body === 'object') {
     config.body = JSON.stringify(config.body);
   }
 
@@ -61,6 +62,63 @@ export async function fetchApi(endpoint, options = {}) {
     throw new Error(data.error || 'API Request Failed');
   }
   return data;
+}
+
+/**
+ * Shared helper for authenticated binary / document responses (handles JWT, 401, and filename parsing)
+ */
+async function fetchAuthBlob(url, options = {}, defaultError = 'Request failed') {
+  const token = getToken();
+  const response = await fetch(url, {
+    ...options,
+    headers: {
+      ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+      ...options.headers,
+    },
+  });
+
+  if (!response.ok) {
+    if (response.status === 401) {
+      clearAuth();
+      window.location.hash = '#/login';
+      throw new Error('Session expired. Please log in again.');
+    }
+    let errorMessage = defaultError;
+    try {
+      const errorData = await response.json();
+      errorMessage = errorData.error || errorMessage;
+    } catch (e) {}
+    throw new Error(errorMessage);
+  }
+
+  let filename = '';
+  const disposition = response.headers.get('Content-Disposition') || response.headers.get('content-disposition');
+  if (disposition) {
+    const matchUtf8 = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+    if (matchUtf8 && matchUtf8[1]) {
+      try {
+        filename = decodeURIComponent(matchUtf8[1].trim());
+      } catch (e) {}
+    }
+    if (!filename) {
+      const match = disposition.match(/filename=["']?([^"';]+)["']?/i);
+      if (match && match[1]) filename = match[1].trim();
+    }
+  }
+
+  const blob = await response.blob();
+  return { blob, filename };
+}
+
+function triggerBlobDownload(blob, filename) {
+  const downloadUrl = window.URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = downloadUrl;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.URL.revokeObjectURL(downloadUrl);
 }
 const DOC_DEFAULT_NAMES = {
   'DOC-01': '1. Statement 1_Non-IT Equipments',
@@ -113,57 +171,22 @@ const DOC_DEFAULT_NAMES = {
 };
 
 export async function downloadDocument(docId, entityId, extraParams = {}) {
-  const token = getToken();
   const hasComplexData = Object.values(extraParams).some(v => typeof v === 'object' && v !== null);
-  let response;
+  let { blob, filename } = hasComplexData || extraParams._usePost
+    ? await (() => {
+        const { _usePost, ...postData } = extraParams;
+        const body = { ...(entityId ? { entityId } : {}), ...postData };
+        return fetchAuthBlob(`${API_BASE}/documents/${docId}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        }, 'Failed to generate document');
+      })()
+    : await (() => {
+        const params = new URLSearchParams({ ...(entityId ? { entityId } : {}), ...extraParams }).toString();
+        return fetchAuthBlob(`${API_BASE}/documents/${docId}${params ? '?' + params : ''}`, {}, 'Failed to generate document');
+      })();
 
-  if (hasComplexData || extraParams._usePost) {
-    const { _usePost, ...postData } = extraParams;
-    const body = { ...(entityId ? { entityId } : {}), ...postData };
-    response = await fetch(`${API_BASE}/documents/${docId}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...(token ? { 'Authorization': `Bearer ${token}` } : {}) },
-      body: JSON.stringify(body)
-    });
-  } else {
-    const params = new URLSearchParams({ ...(entityId ? { entityId } : {}), ...extraParams }).toString();
-    const url = `${API_BASE}/documents/${docId}${params ? '?' + params : ''}`;
-    response = await fetch(url, {
-      headers: token ? { 'Authorization': `Bearer ${token}` } : {}
-    });
-  }
-
-  if (!response.ok) {
-    if (response.status === 401) {
-      clearAuth();
-      window.location.hash = '#/login';
-      throw new Error('Session expired. Please log in again.');
-    }
-    let errorMessage = 'Failed to generate document';
-    try {
-      const errorData = await response.json();
-      errorMessage = errorData.error || errorMessage;
-    } catch(e) {}
-    throw new Error(errorMessage);
-  }
-
-  // Extract filename from Content-Disposition header if present
-  let filename = '';
-  const disposition = response.headers.get('Content-Disposition') || response.headers.get('content-disposition');
-  if (disposition) {
-    const matchUtf8 = disposition.match(/filename\*=UTF-8''([^;]+)/i);
-    if (matchUtf8 && matchUtf8[1]) {
-      try {
-        filename = decodeURIComponent(matchUtf8[1].trim());
-      } catch (e) {}
-    }
-    if (!filename) {
-      const match = disposition.match(/filename=["']?([^"';]+)["']?/i);
-      if (match && match[1]) filename = match[1].trim();
-    }
-  }
-
-  // Fallback if header could not be read
   if (!filename) {
     const isXlsx = extraParams.format === 'xlsx' || (!extraParams.format && docId === 'DOC-01');
     const ext = isXlsx ? 'xlsx' : 'docx';
@@ -176,49 +199,16 @@ export async function downloadDocument(docId, entityId, extraParams = {}) {
     }
     filename = `${baseName}${suffix}.${ext}`;
   }
-  
-  const blob = await response.blob();
-  const downloadUrl = window.URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = downloadUrl;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  window.URL.revokeObjectURL(downloadUrl);
+
+  triggerBlobDownload(blob, filename);
 }
 
 export async function downloadDocumentPost(docId, payload = {}) {
-  const url = `${API_BASE}/documents/${docId}`;
-  const response = await fetch(url, {
+  let { blob, filename } = await fetchAuthBlob(`${API_BASE}/documents/${docId}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload)
-  });
-  if (!response.ok) {
-    let errorMessage = 'Failed to generate document';
-    try {
-      const errorData = await response.json();
-      errorMessage = errorData.error || errorMessage;
-    } catch(e) {}
-    throw new Error(errorMessage);
-  }
-
-  // Extract filename from Content-Disposition header if present
-  let filename = '';
-  const disposition = response.headers.get('Content-Disposition') || response.headers.get('content-disposition');
-  if (disposition) {
-    const matchUtf8 = disposition.match(/filename\*=UTF-8''([^;]+)/i);
-    if (matchUtf8 && matchUtf8[1]) {
-      try {
-        filename = decodeURIComponent(matchUtf8[1].trim());
-      } catch (e) {}
-    }
-    if (!filename) {
-      const match = disposition.match(/filename=["']?([^"';]+)["']?/i);
-      if (match && match[1]) filename = match[1].trim();
-    }
-  }
+  }, 'Failed to generate document');
 
   if (!filename) {
     const ext = payload.format === 'xlsx' ? 'xlsx' : 'docx';
@@ -226,64 +216,19 @@ export async function downloadDocumentPost(docId, payload = {}) {
     filename = `${baseName}.${ext}`;
   }
 
-  const blob = await response.blob();
-  const downloadUrl = window.URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = downloadUrl;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  window.URL.revokeObjectURL(downloadUrl);
+  triggerBlobDownload(blob, filename);
 }
 
 export async function downloadTemplate(templatePath) {
-  const token = getToken();
-  const url = `${API_BASE}/documents/template?path=${encodeURIComponent(templatePath)}`;
-  const response = await fetch(url, {
-    headers: token ? { 'Authorization': `Bearer ${token}` } : {}
-  });
-  if (!response.ok) {
-    if (response.status === 401) {
-      clearAuth();
-      window.location.hash = '#/login';
-      throw new Error('Session expired. Please log in again.');
-    }
-    let errorMessage = 'Failed to generate template';
-    try {
-      const errorData = await response.json();
-      errorMessage = errorData.error || errorMessage;
-    } catch(e) {}
-    throw new Error(errorMessage);
-  }
-  
-  let filename = '';
-  const disposition = response.headers.get('Content-Disposition') || response.headers.get('content-disposition');
-  if (disposition) {
-    const matchUtf8 = disposition.match(/filename\*=UTF-8''([^;]+)/i);
-    if (matchUtf8 && matchUtf8[1]) {
-      try {
-        filename = decodeURIComponent(matchUtf8[1].trim());
-      } catch (e) {}
-    }
-    if (!filename) {
-      const match = disposition.match(/filename=["']?([^"';]+)["']?/i);
-      if (match && match[1]) filename = match[1].trim();
-    }
-  }
+  let { blob, filename } = await fetchAuthBlob(
+    `${API_BASE}/documents/template?path=${encodeURIComponent(templatePath)}`,
+    {},
+    'Failed to generate template'
+  );
   if (!filename) {
     filename = templatePath.replace(/\\/g, '/').split('/').pop() || 'GeneratedDocument.docx';
   }
-
-  const blob = await response.blob();
-  const downloadUrl = window.URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = downloadUrl;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  window.URL.revokeObjectURL(downloadUrl);
+  triggerBlobDownload(blob, filename);
 }
 
 // ============================================================
@@ -348,29 +293,24 @@ export const api = {
 
   // Indents & Note Sheets
   getIndents: () => fetchApi('/indents'),
-  createIndent: (data) => {
-    if (data instanceof FormData) {
-      return fetch(`${API_BASE}/indents`, { method: 'POST', body: data }).then(async r => {
-        const json = await r.json();
-        if (!r.ok) throw new Error(json.error || 'Failed to create indent');
-        return json;
-      });
-    }
-    return fetchApi('/indents', { method: 'POST', body: data });
-  },
+  createIndent: (data) => fetchApi('/indents', { method: 'POST', body: data }),
   getIndentFull: (id) => fetchApi(`/indents/${id}/full`),
   saveSpecs: (id, data) => fetchApi(`/indents/${id}/specs`, { method: 'POST', body: data }),
   saveAtc: (id, data) => fetchApi(`/indents/${id}/atc`, { method: 'POST', body: data }),
   saveNoteSheet: (id, data) => fetchApi(`/indents/${id}/note-sheet`, { method: 'POST', body: data }),
   getDocxNoteUrl: (id) => `${API_BASE}/indents/${id}/docx-note`,
-  uploadIndentSpecFile: (id, formData) => {
-    return fetch(`${API_BASE}/indents/${id}/spec-file`, { method: 'POST', body: formData }).then(async r => {
-      const json = await r.json();
-      if (!r.ok) throw new Error(json.error || 'Failed to upload specification file');
-      return json;
-    });
-  },
+  uploadIndentSpecFile: (id, formData) => fetchApi(`/indents/${id}/spec-file`, { method: 'POST', body: formData }),
   deleteIndentSpecFile: (id) => fetchApi(`/indents/${id}/spec-file`, { method: 'DELETE' }),
+  viewIndentSpecFile: async (id) => {
+    const { blob } = await fetchAuthBlob(`${API_BASE}/indents/${id}/spec-file/view`, {}, 'Failed to view specification report');
+    const url = window.URL.createObjectURL(blob);
+    window.open(url, '_blank');
+    setTimeout(() => window.URL.revokeObjectURL(url), 60000);
+  },
+  downloadIndentSpecFile: async (id) => {
+    const { blob, filename } = await fetchAuthBlob(`${API_BASE}/indents/${id}/spec-file/download`, {}, 'Failed to download specification report');
+    triggerBlobDownload(blob, filename || `Specification_Report_Indent_${id}`);
+  },
   getIndentSpecFileViewUrl: (id) => `${API_BASE}/indents/${id}/spec-file/view`,
   getIndentSpecFileDownloadUrl: (id) => `${API_BASE}/indents/${id}/spec-file/download`,
 
@@ -381,17 +321,8 @@ export const api = {
   },
   createFinancialInstrument: (data) => fetchApi('/financial/instruments', { method: 'POST', body: data }),
   exportFinancialExcel: async () => {
-    const res = await fetch(`${API_BASE}/financial/export-excel`);
-    if (!res.ok) throw new Error('Failed to export Excel register');
-    const blob = await res.blob();
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `LDCE-Bid_EMD_e-PBG_details_${new Date().getFullYear()}.xlsx`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    window.URL.revokeObjectURL(url);
+    const { blob, filename } = await fetchAuthBlob(`${API_BASE}/financial/export-excel`, {}, 'Failed to export Excel register');
+    triggerBlobDownload(blob, filename || `LDCE-Bid_EMD_e-PBG_details_${new Date().getFullYear()}.xlsx`);
   },
 
   // Scrutiny & Bids
@@ -416,6 +347,7 @@ export const api = {
 
   // Repairs
   getRepairs: () => fetchApi('/repairs/requests'),
+  getRepairDeptEquipments: (deptId) => fetchApi(`/repairs/equipments?dept_id=${encodeURIComponent(deptId || '')}`),
   createRepair: (data) => fetchApi('/repairs/requests', { method: 'POST', body: data }),
 
   // Dashboard
